@@ -1,0 +1,190 @@
+@startuml
+title 航空部件生命周期与维修管理系统 - 数据组织类图
+
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+skinparam shadowing false
+
+hide circle
+
+class Aircraft <<核心业务>> {
+  +aircraft_id: BIGINT
+  +aircraft_no: VARCHAR
+  +model: VARCHAR
+  +service_status: VARCHAR
+  +commissioned_date: DATE
+  +created_at: DATETIME
+}
+
+class ComponentModel <<核心业务>> {
+  +model_id: BIGINT
+  +model_code: VARCHAR
+  +model_name: VARCHAR
+  +category: VARCHAR
+  +design_life_hours: DECIMAL
+  +maintenance_interval_hours: DECIMAL
+  +applicable_aircraft_model: VARCHAR
+  +created_at: DATETIME
+}
+
+class Component <<核心业务>> {
+  +component_id: BIGINT
+  +component_no: VARCHAR
+  +model_id: BIGINT
+  +batch_no: VARCHAR
+  +manufacture_date: DATE
+  +current_status: VARCHAR
+  +total_flight_hours: DECIMAL
+  +is_retired: BOOLEAN
+  +created_at: DATETIME
+}
+
+class InstallationRecord <<历史记录>> {
+  +installation_id: BIGINT
+  +component_id: BIGINT
+  +aircraft_id: BIGINT
+  +position_code: VARCHAR
+  +installed_at: DATETIME
+  +removed_at: DATETIME
+  +install_reason: VARCHAR
+  +remove_reason: VARCHAR
+  +operator_id: BIGINT
+  +active_component_id: BIGINT <<generated>>
+  +active_aircraft_slot: VARCHAR <<generated>>
+}
+
+class MaintenanceRecord <<历史记录>> {
+  +maintenance_id: BIGINT
+  +component_id: BIGINT
+  +maintenance_type: VARCHAR
+  +started_at: DATETIME
+  +completed_at: DATETIME
+  +result: VARCHAR
+  +description: TEXT
+  +technician_id: BIGINT
+}
+
+class FlightLog <<使用记录>> {
+  +flight_id: BIGINT
+  +aircraft_id: BIGINT
+  +mission_no: VARCHAR
+  +mission_type: VARCHAR
+  +takeoff_time: DATETIME
+  +landing_time: DATETIME
+  +flight_hours: DECIMAL
+  +created_at: DATETIME
+}
+
+class RetirementRecord <<审计记录>> {
+  +retirement_id: BIGINT
+  +component_id: BIGINT
+  +retired_at: DATETIME
+  +reason: VARCHAR
+  +approved_by: BIGINT
+  +remark: TEXT
+}
+
+class OperatorUser <<责任主体>> {
+  +operator_id: BIGINT
+  +operator_no: VARCHAR
+  +name: VARCHAR
+  +role: VARCHAR
+  +department: VARCHAR
+  +is_active: BOOLEAN
+}
+
+class OperationAuditLog <<审计记录>> {
+  +audit_id: BIGINT
+  +operator_id: BIGINT
+  +operation_type: VARCHAR
+  +target_table: VARCHAR
+  +target_id: BIGINT
+  +detail: JSON
+  +created_at: DATETIME
+}
+
+class Airfoil <<NACA数据>> {
+  +airfoil_id: BIGINT
+  +airfoil_code: VARCHAR
+  +airfoil_name: VARCHAR
+  +series_type: VARCHAR
+  +max_camber_percent: DECIMAL
+  +max_camber_position_percent: DECIMAL
+  +thickness_percent: DECIMAL
+  +source_file: VARCHAR
+}
+
+class AirfoilCoordinate <<NACA数据>> {
+  +coordinate_id: BIGINT
+  +airfoil_id: BIGINT
+  +point_order: INT
+  +x_coord: DECIMAL
+  +y_coord: DECIMAL
+}
+
+class AirfoilPolarCondition <<NACA数据>> {
+  +condition_id: BIGINT
+  +airfoil_id: BIGINT
+  +reynolds_number: DECIMAL
+  +mach_number: DECIMAL
+  +ncrit: DECIMAL
+  +source_file: VARCHAR
+}
+
+class AirfoilPolarPoint <<NACA数据>> {
+  +point_id: BIGINT
+  +condition_id: BIGINT
+  +alpha: DECIMAL
+  +cl: DECIMAL
+  +cd: DECIMAL
+  +cdp: DECIMAL
+  +cm: DECIMAL
+  +top_xtr: DECIMAL
+  +bot_xtr: DECIMAL
+  +cpmin: DECIMAL
+  +xcp: DECIMAL
+}
+
+class ComponentModelAirfoil <<关联表>> {
+  +model_id: BIGINT
+  +airfoil_id: BIGINT
+  +usage_position: VARCHAR
+  +remark: VARCHAR
+}
+
+ComponentModel "1" -- "0..*" Component : 定义型号
+Aircraft "1" -- "0..*" InstallationRecord : 装配历史
+Component "1" -- "0..*" InstallationRecord : 生命周期区间
+Component "1" -- "0..*" MaintenanceRecord : 维修历史
+Aircraft "1" -- "0..*" FlightLog : 飞行日志
+Component "1" -- "0..1" RetirementRecord : 退役审计
+
+OperatorUser "1" -- "0..*" InstallationRecord : 执行安装/拆卸
+OperatorUser "1" -- "0..*" MaintenanceRecord : 负责维修
+OperatorUser "1" -- "0..*" RetirementRecord : 审批退役
+OperatorUser "1" -- "0..*" OperationAuditLog : 产生审计
+
+Airfoil "1" -- "0..*" AirfoilCoordinate : 几何坐标
+Airfoil "1" -- "0..*" AirfoilPolarCondition : 计算条件
+AirfoilPolarCondition "1" -- "0..*" AirfoilPolarPoint : 攻角性能点
+
+ComponentModel "1" -- "0..*" ComponentModelAirfoil : 采用翼型
+Airfoil "1" -- "0..*" ComponentModelAirfoil : 支撑型号设计
+
+note right of InstallationRecord
+  removed_at 为空表示当前有效安装。
+  MySQL 可用 generated column + unique index
+  保证同一部件同一时刻只能安装一次。
+end note
+
+note bottom of Component
+  退役使用 is_retired/current_status 标记，
+  核心业务数据禁止物理删除。
+end note
+
+note bottom of Airfoil
+  NACA 四位翼型可从编号解析：
+  最大弯度、弯度位置、厚度。
+end note
+
+@enduml

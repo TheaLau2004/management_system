@@ -1,0 +1,42 @@
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+.venv/
+venv/
+env/
+
+# FastAPI / runtime
+*.log
+logs/
+
+# Node / Vue
+node_modules/
+dist/
+build/
+.vite/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+*.swo
+Thumbs.db
+Desktop.ini
+
+# Generated local artifacts
+coverage/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local performance output
+perf-results/
+reports/generated/
