@@ -1,0 +1,274 @@
+@startuml
+title 阶段 2：航空部件生命周期与维修管理系统概念 ER 图
+
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+hide circle
+
+note top
+本文档为概念设计图，不是 SQL DDL。
+数据库表名、字段名和状态枚举保留英文，以便后续与 MySQL、FastAPI 和 Vue 保持一致。
+end note
+
+entity "aircraft\n飞机" as aircraft {
+  * aircraft_id
+  --
+  aircraft_no
+  aircraft_model
+  service_status
+  created_at
+}
+
+entity "component_model\n部件型号" as component_model {
+  * model_id
+  --
+  model_code
+  model_name
+  category
+  design_life_hours
+  maintenance_interval_hours
+  description
+}
+
+entity "component\n具体部件" as component {
+  * component_id
+  --
+  component_no
+  batch_no
+  manufacture_date
+  inbound_at
+  current_status
+  created_at
+}
+
+entity "installation_record\n安装历史记录" as installation_record {
+  * installation_id
+  --
+  position_code
+  installed_at
+  removed_at
+  install_reason
+  remove_reason
+}
+
+entity "maintenance_record\n维修工单" as maintenance_record {
+  * maintenance_id
+  --
+  maintenance_type
+  fault_description
+  status
+  result
+  created_at
+  sent_at
+  started_at
+  completed_at
+  cancel_reason
+}
+
+entity "maintenance_release_record\n解除待维修记录" as maintenance_release_record {
+  * release_id
+  --
+  released_at
+  release_reason
+  check_conclusion
+  remark
+}
+
+entity "flight_log\n飞行记录" as flight_log {
+  * flight_id
+  --
+  mission_no
+  mission_type
+  takeoff_time
+  landing_time
+  remark
+}
+
+entity "retirement_record\n退役记录" as retirement_record {
+  * retirement_id
+  --
+  source_maintenance_id
+  retired_at
+  reason
+  remark
+}
+
+entity "operator_user\n业务操作人员" as operator_user {
+  * operator_id
+  --
+  operator_no
+  name
+  role
+  is_active
+  created_at
+}
+
+entity "naca_import_batch\nNACA 导入批次" as naca_import_batch {
+  * import_batch_id
+  --
+  source_path
+  source_kind
+  imported_at
+  status
+  note
+}
+
+entity "airfoil\n翼型" as airfoil {
+  * airfoil_id
+  --
+  airfoil_code
+  airfoil_name
+  import_batch_id
+  series_type
+  thickness_percent
+  source_note
+}
+
+entity "airfoil_coordinate\n翼型坐标点" as airfoil_coordinate {
+  * coordinate_id
+  --
+  import_batch_id
+  point_order
+  x_coord
+  y_coord
+  surface
+}
+
+entity "airfoil_polar_condition\n极线工况" as airfoil_polar_condition {
+  * condition_id
+  --
+  import_batch_id
+  reynolds_number
+  mach_number
+  ncrit
+  source_file
+}
+
+entity "airfoil_polar_point\n极线数据点" as airfoil_polar_point {
+  * point_id
+  --
+  import_batch_id
+  alpha
+  cl
+  cd
+  cdp
+  cm
+}
+
+entity "component_model_airfoil\n型号-翼型关联" as component_model_airfoil {
+  * model_airfoil_id
+  --
+  usage_position
+  is_primary
+  relation_note
+}
+
+component_model ||--o{ component : defines
+component ||--o{ installation_record : has_install_history
+aircraft ||--o{ installation_record : hosts
+component ||--o{ maintenance_record : has_maintenance_history
+component ||--o{ maintenance_release_record : has_release_history
+component ||--o| retirement_record : may_have_retirement
+maintenance_record |o--o| retirement_record : triggers_retirement
+aircraft ||--o{ flight_log : has_flights
+
+operator_user ||--o{ installation_record : installed_by
+operator_user |o--o{ installation_record : removed_by
+operator_user ||--o{ maintenance_record : responsible_by
+operator_user ||--o{ maintenance_release_record : released_by
+operator_user ||--o{ retirement_record : approved_by
+
+naca_import_batch ||--o{ airfoil : imports_airfoil
+naca_import_batch ||--o{ airfoil_coordinate : imports_coordinates
+naca_import_batch ||--o{ airfoil_polar_condition : imports_conditions
+naca_import_batch ||--o{ airfoil_polar_point : imports_points
+airfoil ||--o{ airfoil_coordinate : has_coordinates
+airfoil ||--o{ airfoil_polar_condition : has_polar_conditions
+airfoil_polar_condition ||--o{ airfoil_polar_point : has_polar_points
+component_model ||--o{ component_model_airfoil : may_link_airfoil
+airfoil ||--o{ component_model_airfoil : may_support_model
+
+note right of component
+current_status 只允许：
+available
+installed
+maintenance_pending
+under_maintenance
+retired
+
+component.current_status
+是部件当前业务状态的直接记录。
+
+installation_record、
+maintenance_record、
+retirement_record
+分别是安装、维修、退役事件及历史的权威记录。
+
+当前状态与对应历史记录
+必须在同一事务中同步维护。
+如果两者不一致，
+应视为严重数据一致性错误。
+end note
+
+note bottom of installation_record
+安装区间采用半开区间 [installed_at, removed_at)。
+removed_at 为空表示当前仍在安装。
+已拆卸记录必须满足 removed_at > installed_at。
+关闭安装记录时，
+removed_at、removed_by、remove_reason
+必须同时完整记录。
+同一部件安装历史不得重叠。
+同一飞机同一位置安装历史不得重叠。
+end note
+
+note bottom of flight_log
+flight_log 不直接保存 component_id，
+也不手工保存 flight_hours。
+部件飞行经历通过 aircraft_id 与安装时间区间推导：
+飞行必须完整落在安装有效区间内。
+end note
+
+note right of maintenance_record
+status 只描述工单进程：
+open / in_progress / completed / cancelled
+
+result 只描述维修结果：
+repaired / needs_rework / irreparable
+
+一个部件最多只能存在一张活动工单：
+open 或 in_progress。
+
+时间链：
+created_at <= sent_at
+sent_at <= started_at
+started_at < completed_at
+其中 started_at、completed_at
+按工单状态条件存在。
+end note
+
+note right of maintenance_release_record
+解除待维修不是取消 open 工单的自动副作用。
+从 maintenance_pending 恢复 available
+必须有独立业务操作，并记录时间、责任人、
+恢复原因或检查结论。
+end note
+
+note bottom of retirement_record
+退役完成后不得遗留 open 或 in_progress 维修工单。
+若 maintenance_pending 且存在 open 工单，
+主动退役必须在同一事务中取消工单并记录原因。
+若工单已 in_progress，必须形成 irreparable 维修结果后
+再与退役在同一事务中完成。
+因 irreparable 退役时，
+retirement_record.source_maintenance_id
+必须指向该 completed + irreparable 工单。
+end note
+
+note bottom of component_model_airfoil
+NACA 模块用于工程数据支撑，
+不能取代部件生命周期主线。
+只有适用的气动类 component_model
+才建立型号与 airfoil 的关联。
+end note
+
+@enduml
