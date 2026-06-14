@@ -1,5 +1,43 @@
-# Vue 3 + Vite
+# 航空部件生命周期与维修管理系统 - 前端
 
-This template should help get you started developing with Vue 3 in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+## 快速启动
 
-Learn more about IDE Support for Vue in the [Vue Docs Scaling up Guide](https://vuejs.org/guide/scaling-up/tooling.html#ide-support).
+```bash
+npm install
+npm run dev
+```
+
+浏览器打开 `http://localhost:5173`
+
+## 页面说明
+
+| 页面 | 路由 | 功能 |
+|------|------|------|
+| 仪表盘 | `/dashboard` | 5 项统计卡片 + 部件状态饼图 + 飞机装机柱状图 + 最近事件时间线 |
+| 部件台账 | `/components` | 新部件入库表单 + 搜索筛选 + 部件列表（状态徽章标色） |
+| 装机/拆卸/更换 | `/operations` | 安装表单 + 拆卸表单 + 更换事务表单 + 当前装机表 + 历史记录表 |
+| 维修管理 | `/maintenance` | 创建维修工单 + 完成工单 + 工单列表 |
+| 飞行日志 | `/flights` | 登记飞行任务 + 飞行记录列表 |
+| 部件退役 | `/retirements` | 退役操作表单 + 退役记录列表 |
+| 生命周期追溯 | `/lifecycle` | 按部件编码查询 → 基本信息 + 安装历史 + 维修历史 + 飞行经历 + 退役信息 + CSV 导出 |
+| 非法操作拦截演示 | `/illegal-demo` | 3 个演示按钮：退役件安装 / 重复安装 / 物理删除 → 显示数据库触发器拦截错误 |
+
+## 假数据说明
+
+所有数据来自 `src/api/mock.js`，当前内置了：
+
+- 3 架飞机、3 名操作员、5 个部件型号、10 个部件实例
+- 5 条当前安装记录、3 条历史安装记录
+- 4 条维修工单、6 条飞行记录、1 条退役记录
+- 3 个完整生命周期数据（CMP-ENG-001 / CMP-ENG-002 / CMP-RAD-RET-001）
+
+## 技术栈
+
+- Vue 3 (Composition API + `<script setup>`)
+- Vite
+- Vue Router 4
+- ECharts 5 + vue-echarts
+
+## 待对接
+
+后端 FastAPI 完成后，修改 `src/api/mock.js`，将模拟函数替换为真实的 `fetch()` 调用即可，页面组件无需修改。
