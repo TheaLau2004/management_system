@@ -2,6 +2,18 @@
 -- Use only for phase 3 seed/test rows after manual confirmation.
 -- This is not a formal business deletion interface.
 -- Do not use this script against real submitted demonstration data unless you intend to remove the phase 3 fixed rows.
+-- Default behavior: cleanup range preview only.
+-- The script ends with ROLLBACK, so executing it as-is will not actually delete data.
+--
+-- To really clean phase 3 data:
+-- 1. Confirm the database contains only phase 3 fixed demonstration data.
+-- 2. Start the transaction and execute the DELETE statements.
+-- 3. Check affected row counts.
+-- 4. Confirm that only the fixed phase 3 ID ranges are affected.
+-- 5. Change the final transaction ending to COMMIT.
+-- 6. Do not keep the final ROLLBACK when committing for real.
+--
+-- The 9001-9999 ranges are retained only as protection in case a valid/invalid test was interrupted before ROLLBACK.
 
 USE aviation_maintenance;
 

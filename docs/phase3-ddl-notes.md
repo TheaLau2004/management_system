@@ -14,7 +14,9 @@
 
 `05_core_invalid_tests.sql` 中的每个编号测试都预期失败。建议逐条执行，或使用能在错误后继续执行的 SQL 客户端模式，不应把整份非法测试脚本报错理解为设计失败。
 
-`database/06_core_cleanup.sql` 只作为阶段 3 固定演示/测试数据的人工清理辅助，默认 `ROLLBACK`，不是正式业务删除接口。
+`database/03_core_seed.sql` 是一次性固定演示数据初始化脚本。只有在确认九张核心表为空时才允许执行。重复执行应由主键或唯一约束失败，从而暴露环境不为空、seed 已执行过或固定业务编号与主键不一致的问题。执行时必须先单独运行九条 `COUNT(*)` 查询并人工确认结果全部为 0，再执行 `START TRANSACTION` 到 `COMMIT` 的 seed 事务；如果任意 `INSERT` 失败，不得继续 `COMMIT`，应立即 `ROLLBACK` 并记录错误。
+
+`database/06_core_cleanup.sql` 默认是“清理范围预演脚本”，不是立即生效的清理脚本。默认末尾执行 `ROLLBACK`，因此不会实际删除数据，也不是正式业务删除接口。
 
 ### 1.1 `CREATE TABLE IF NOT EXISTS` 的边界
 
@@ -224,13 +226,37 @@ MySQL 8.0.45 会实际检查 `CHECK` 约束。本阶段使用 `CHECK` 实现行�
 - 未用普通唯一索引伪装解决历史区间重叠。
 - 未创建触发器、存储过程或视图。
 - seed 数据设计为少量、固定、可解释的合法演示数据，不是性能数据。
+- `database/03_core_seed.sql` 使用普通 `INSERT`，不使用 `INSERT IGNORE`、`REPLACE INTO`、`ON DUPLICATE KEY UPDATE` 或 PostgreSQL `ON CONFLICT`。
+- `database/03_core_seed.sql` 使用显式事务保护：`START TRANSACTION` 位于所有 seed `INSERT` 之前，`COMMIT` 位于所有 seed `INSERT` 之后。
+- 重复执行 seed 时应由主键或唯一约束报错，不得静默覆盖已有演示或正式数据。
 - `database/02_core_schema.sql` 仍只包含 9 张核心表。
 - 未创建 NACA 表或性能表，未引用 `aviation_maintenance_perf`。
-- `database/03_core_seed.sql` 使用 MySQL 8.0.45 支持的插入行别名 `AS new`，避免继续使用旧式 `VALUES(column_name)` 更新写法。
 
 ## 9. seed 数据说明
 
-阶段 3 seed 数据为固定演示数据，不是生产数据，也不是性能数据。预计记录数：
+阶段 3 seed 数据为固定演示数据，不是生产数据，也不是性能数据。`03_core_seed.sql` 只允许在已创建核心表且九张核心表均为空的阶段 3 演示库中首次执行。脚本使用固定主键和固定业务编号，不得在已有正式业务数据或未知测试数据的数据库中执行；如果重复执行，主键或唯一约束失败是预期的安全行为。
+
+实际执行必须分成两个动作：先执行下面九条计数查询，人工确认全部为 0；再执行 `03_core_seed.sql` 中从 `START TRANSACTION` 到 `COMMIT` 的 seed 事务。不要把空表检查和插入混成无法人工确认的一次执行。
+
+执行 seed 前应人工确认以下九个计数全部为 0：
+
+```sql
+SELECT COUNT(*) AS aircraft_count FROM aircraft;
+SELECT COUNT(*) AS component_model_count FROM component_model;
+SELECT COUNT(*) AS component_count FROM component;
+SELECT COUNT(*) AS operator_user_count FROM operator_user;
+SELECT COUNT(*) AS installation_record_count FROM installation_record;
+SELECT COUNT(*) AS maintenance_record_count FROM maintenance_record;
+SELECT COUNT(*) AS maintenance_release_record_count FROM maintenance_release_record;
+SELECT COUNT(*) AS flight_log_count FROM flight_log;
+SELECT COUNT(*) AS retirement_record_count FROM retirement_record;
+```
+
+只要任意一张表不为空，就应停止执行并人工检查；不得自动删除已有数据，也不得通过 seed 覆盖已有数据。
+
+seed 事务执行期间，如果任意 `INSERT` 失败，不得继续执行 `COMMIT`；应立即执行 `ROLLBACK`，记录出错语句、MySQL 错误码和错误信息，再决定是否需要修正脚本。
+
+预计记录数：
 
 | 表 | 预期行数 |
 |---|---:|
@@ -244,6 +270,27 @@ MySQL 8.0.45 会实际检查 `CHECK` 约束。本阶段使用 `CHECK` 实现行�
 | `flight_log` | 5 |
 | `retirement_record` | 2 |
 
-`maintenance_record` 中新增 `maintenance_id = 3007`，用于补齐 `component_id = 1001` 的解除待维修前因：疑似故障登记送修，维修开始前未复现故障，`open` 工单取消，然后由 `maintenance_release_record = 4001` 独立记录检查确认恢复可用。
+`maintenance_id = 3007` 表示一张最初创建为 `open`、但在维修开始前因故障未复现而被更新为 `cancelled` 的工单。seed 保存的是该工单的最终状态，并不意味着数据库中需要同时存在一条 `open` 记录和一条 `cancelled` 记录。该记录满足 `started_at IS NULL`、`completed_at IS NULL`、`result IS NULL`、`cancel_reason IS NOT NULL`。
 
-`03_core_seed.sql` 只用于固定演示环境初始化，不应在已有正式业务数据的环境中反复执行，因为幂等更新会覆盖同一固定业务编号的演示值。
+取消工单本身不会自动恢复部件可用状态，后续由 `maintenance_release_record = 4001` 独立记录检查结论和恢复操作。`maintenance_release_record.released_at = '2026-02-10 11:00:00'` 晚于 `maintenance_record.sent_at = '2026-02-10 09:00:00'`；`component_id = 1001` 当前状态为 `available`，是因为后续执行了解除待维修操作。
+
+## 10. cleanup 数据清理说明
+
+`06_core_cleanup.sql` 默认是清理范围预演脚本。脚本末尾保留：
+
+```sql
+-- COMMIT;
+ROLLBACK;
+```
+
+因此默认执行后不会真正删除数据。真正清理时需要人工完成以下步骤：
+
+1. 先确认当前数据库只包含阶段 3 固定演示数据；
+2. 开启事务；
+3. 执行各条 `DELETE`；
+4. 检查各语句受影响行数；
+5. 检查是否只命中阶段 3 固定编号范围；
+6. 人工确认后将末尾改为 `COMMIT;`；
+7. 真正提交时不得同时保留最后的 `ROLLBACK;`。
+
+清理顺序必须保持子表先于父表：`retirement_record`、`flight_log`、`maintenance_release_record`、`maintenance_record`、`installation_record`、`component`、`operator_user`、`component_model`、`aircraft`。其中 `9001-9999` 范围用于防止合法/非法测试中途未回滚时留下临时数据，并不表示这些测试默认会污染 seed 数据。
