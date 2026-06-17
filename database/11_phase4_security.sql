@@ -1,0 +1,189 @@
+-- 阶段 4 安全模型模板：测试库账号与正式库账号分离。
+-- 本脚本是注释模板，不包含真实密码；执行前必须手工替换占位符。
+-- root/DBA 属于管理边界，不用于证明普通业务访问不能绕过规则。
+-- 应用账号只允许 SELECT 必要表和 EXECUTE 正式业务过程，不授予核心表直接写权限、对象结构变更权限、触发器权限或例程创建权限。
+
+-- ---------------------------------------------------------------------------
+-- A. 测试库账号：仅用于 aviation_maintenance_stage4_test 的 Step B 验收
+-- ---------------------------------------------------------------------------
+
+-- A1. 测试账号存在性预检查。必须分别检查每个账号是否存在。
+-- SELECT User, Host
+-- FROM mysql.user
+-- WHERE User IN ('aviation_app_stage4_test', 'aviation_readonly_stage4_test')
+--   AND Host = 'localhost';
+--
+-- 对 'aviation_app_stage4_test'@'localhost'：
+--   分支 A：如果上面的存在性查询返回该账号：
+--     1. 执行 SHOW GRANTS FOR 'aviation_app_stage4_test'@'localhost';
+--     2. 记录原始权限；
+--     3. 人工确认账号是否只属于本项目阶段 4 测试；
+--     4. 来源不明则立即停止，不得修改；
+--     5. 只有明确批准后，才允许执行下面对应的 REVOKE reset；
+--     6. 重新授予最小权限；
+--     7. 最后再次执行 SHOW GRANTS。
+--   分支 B：如果存在性查询返回 0 行：
+--     1. 不执行旧 SHOW GRANTS；
+--     2. 不执行 REVOKE；
+--     3. 人工确认后执行 CREATE USER；
+--     4. 授予最小权限；
+--     5. 最后执行 SHOW GRANTS。
+--
+-- 对 'aviation_readonly_stage4_test'@'localhost'：
+--   分支 A：如果存在性查询返回该账号，先 SHOW GRANTS 并记录原始权限；来源不明则停止；只有人工批准后才允许 REVOKE reset。
+--   分支 B：如果存在性查询返回 0 行，跳过旧 SHOW GRANTS 和 REVOKE，直接在人工确认后 CREATE USER 并授予最小权限。
+--
+-- 以下 REVOKE 只能在“账号存在 + 来源确认 + 人工批准”后取消注释执行。
+-- REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'aviation_app_stage4_test'@'localhost';
+-- REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'aviation_readonly_stage4_test'@'localhost';
+
+-- A2. 创建测试库账号（占位密码，执行前手工替换；不要提交真实密码）
+-- CREATE USER IF NOT EXISTS 'aviation_app_stage4_test'@'localhost'
+--   IDENTIFIED BY 'CHANGE_ME_STAGE4_TEST_APP_PASSWORD';
+--
+-- CREATE USER IF NOT EXISTS 'aviation_readonly_stage4_test'@'localhost'
+--   IDENTIFIED BY 'CHANGE_ME_STAGE4_TEST_READONLY_PASSWORD';
+
+-- A3. aviation_app_stage4_test：允许 SELECT 必要表
+-- GRANT SELECT ON aviation_maintenance_stage4_test.aircraft TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.component_model TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.component TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.installation_record TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.maintenance_record TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.maintenance_release_record TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.flight_log TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.retirement_record TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.operator_user TO 'aviation_app_stage4_test'@'localhost';
+
+-- A4. aviation_app_stage4_test：只允许 EXECUTE 正式业务过程
+-- 不授权 sp_phase4_reset_guards 或 sp_phase4_assert_active_operator。
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance_stage4_test.sp_install_component TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance_stage4_test.sp_remove_component TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance_stage4_test.sp_replace_component TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance_stage4_test.sp_create_maintenance_order TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance_stage4_test.sp_start_maintenance TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance_stage4_test.sp_complete_maintenance TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance_stage4_test.sp_cancel_maintenance TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance_stage4_test.sp_complete_irreparable_and_retire TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance_stage4_test.sp_release_maintenance_pending TO 'aviation_app_stage4_test'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance_stage4_test.sp_retire_component TO 'aviation_app_stage4_test'@'localhost';
+
+-- A5. aviation_readonly_stage4_test：只允许 SELECT 必要表
+-- GRANT SELECT ON aviation_maintenance_stage4_test.aircraft TO 'aviation_readonly_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.component_model TO 'aviation_readonly_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.component TO 'aviation_readonly_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.installation_record TO 'aviation_readonly_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.maintenance_record TO 'aviation_readonly_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.maintenance_release_record TO 'aviation_readonly_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.flight_log TO 'aviation_readonly_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.retirement_record TO 'aviation_readonly_stage4_test'@'localhost';
+-- GRANT SELECT ON aviation_maintenance_stage4_test.operator_user TO 'aviation_readonly_stage4_test'@'localhost';
+
+-- A6. 测试库授权检查
+-- SHOW GRANTS FOR 'aviation_app_stage4_test'@'localhost';
+-- SHOW GRANTS FOR 'aviation_readonly_stage4_test'@'localhost';
+-- 确认 aviation_app_stage4_test 不含 INSERT、UPDATE、DELETE、CREATE、ALTER、DROP、TRIGGER、CREATE ROUTINE 等直接写或结构权限。
+-- 确认 aviation_readonly_stage4_test 只含 SELECT，不含 EXECUTE 写过程或任何直接写权限。
+
+-- ---------------------------------------------------------------------------
+-- B. 正式库账号：仅在测试库全部验收通过后人工执行
+-- ---------------------------------------------------------------------------
+
+-- B1. 正式账号存在性预检查。正式库账号只在测试库验收全部通过后处理。
+-- SELECT User, Host
+-- FROM mysql.user
+-- WHERE User IN ('aviation_app', 'aviation_readonly')
+--   AND Host = 'localhost';
+--
+-- 对 'aviation_app'@'localhost'：
+--   分支 A：如果存在性查询返回该账号：
+--     1. 执行 SHOW GRANTS FOR 'aviation_app'@'localhost';
+--     2. 记录原始权限；
+--     3. 人工确认账号是否只属于本项目正式库；
+--     4. 来源不明则立即停止，不得修改正式账号；
+--     5. 只有明确批准后，才允许执行下面对应的 REVOKE reset；
+--     6. 重新授予最小权限；
+--     7. 最后再次执行 SHOW GRANTS。
+--   分支 B：如果存在性查询返回 0 行：
+--     1. 不执行旧 SHOW GRANTS；
+--     2. 不执行 REVOKE；
+--     3. 人工确认后执行 CREATE USER；
+--     4. 授予最小权限；
+--     5. 最后执行 SHOW GRANTS。
+--
+-- 对 'aviation_readonly'@'localhost'：
+--   分支 A：如果存在性查询返回该账号，先 SHOW GRANTS 并记录原始权限；来源不明则停止；只有人工批准后才允许 REVOKE reset。
+--   分支 B：如果存在性查询返回 0 行，跳过旧 SHOW GRANTS 和 REVOKE，直接在人工确认后 CREATE USER 并授予最小权限。
+--
+-- 以下 REVOKE 只能在“账号存在 + 来源确认 + 人工批准”后取消注释执行。
+-- REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'aviation_app'@'localhost';
+-- REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'aviation_readonly'@'localhost';
+
+-- B2. 创建正式库账号（占位密码，执行前手工替换；不要提交真实密码）
+-- CREATE USER IF NOT EXISTS 'aviation_app'@'localhost'
+--   IDENTIFIED BY 'CHANGE_ME_APP_PASSWORD';
+--
+-- CREATE USER IF NOT EXISTS 'aviation_readonly'@'localhost'
+--   IDENTIFIED BY 'CHANGE_ME_READONLY_PASSWORD';
+
+-- B3. aviation_app：允许 SELECT 必要表
+-- GRANT SELECT ON aviation_maintenance.aircraft TO 'aviation_app'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.component_model TO 'aviation_app'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.component TO 'aviation_app'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.installation_record TO 'aviation_app'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.maintenance_record TO 'aviation_app'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.maintenance_release_record TO 'aviation_app'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.flight_log TO 'aviation_app'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.retirement_record TO 'aviation_app'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.operator_user TO 'aviation_app'@'localhost';
+
+-- B4. aviation_app：只允许 EXECUTE 正式业务过程
+-- 不授权 sp_phase4_reset_guards 或 sp_phase4_assert_active_operator。
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance.sp_install_component TO 'aviation_app'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance.sp_remove_component TO 'aviation_app'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance.sp_replace_component TO 'aviation_app'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance.sp_create_maintenance_order TO 'aviation_app'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance.sp_start_maintenance TO 'aviation_app'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance.sp_complete_maintenance TO 'aviation_app'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance.sp_cancel_maintenance TO 'aviation_app'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance.sp_complete_irreparable_and_retire TO 'aviation_app'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance.sp_release_maintenance_pending TO 'aviation_app'@'localhost';
+-- GRANT EXECUTE ON PROCEDURE aviation_maintenance.sp_retire_component TO 'aviation_app'@'localhost';
+
+-- B5. aviation_readonly：只允许 SELECT 必要表
+-- GRANT SELECT ON aviation_maintenance.aircraft TO 'aviation_readonly'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.component_model TO 'aviation_readonly'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.component TO 'aviation_readonly'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.installation_record TO 'aviation_readonly'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.maintenance_record TO 'aviation_readonly'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.maintenance_release_record TO 'aviation_readonly'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.flight_log TO 'aviation_readonly'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.retirement_record TO 'aviation_readonly'@'localhost';
+-- GRANT SELECT ON aviation_maintenance.operator_user TO 'aviation_readonly'@'localhost';
+
+-- B6. 正式库授权检查
+-- SHOW GRANTS FOR 'aviation_app'@'localhost';
+-- SHOW GRANTS FOR 'aviation_readonly'@'localhost';
+-- 确认 aviation_app 不含核心表 INSERT、UPDATE、DELETE 或结构权限。
+-- 确认 aviation_readonly 只含 SELECT，不含写过程 EXECUTE 或任何直接写权限。
+
+-- ---------------------------------------------------------------------------
+-- C. 本地登录配置建议：只记录命令形式，不记录密码
+-- ---------------------------------------------------------------------------
+-- mysql_config_editor set --login-path=aviation_app_stage4_test_local --host=127.0.0.1 --port=3306 --user=aviation_app_stage4_test --password
+-- mysql_config_editor set --login-path=aviation_readonly_stage4_test_local --host=127.0.0.1 --port=3306 --user=aviation_readonly_stage4_test --password
+-- mysql_config_editor set --login-path=aviation_app_local --host=127.0.0.1 --port=3306 --user=aviation_app --password
+-- mysql_config_editor set --login-path=aviation_readonly_local --host=127.0.0.1 --port=3306 --user=aviation_readonly --password
+
+-- Step B 记录要求：
+-- 1. 记录账号存在性查询结果；
+-- 2. 记录账号是否原本存在；
+-- 3. 账号不存在时，记录已跳过旧 SHOW GRANTS 和 REVOKE；
+-- 4. 账号存在时，记录原始 SHOW GRANTS；
+-- 5. 若执行人工确认后的 REVOKE reset，记录确认人和重置后 SHOW GRANTS；
+-- 6. 记录最终 SHOW GRANTS；
+-- 7. 确认不存在多余写权限、结构权限或内部辅助过程权限；
+-- 8. 记录 SHOW CREATE PROCEDURE 中的 DEFINER 和 SQL SECURITY；
+-- 9. 验证测试库 application 账号直接写核心表失败；
+-- 10. 验证测试库 readonly 账号不能调用写过程；
+-- 11. 确认 FastAPI 后续不使用 root。
