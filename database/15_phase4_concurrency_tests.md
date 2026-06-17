@@ -30,6 +30,19 @@ SET @phase4_inside_irreparable_retirement = NULL;
 
 随后关闭当前连接，重建 `aviation_maintenance_stage4_test` 或至少重新执行最终一致性检查，确认没有残留 active 安装、active 维修工单或错误状态。不得带着残留 guard 变量继续下一个并发场景。
 
+MySQL 8.0.45 不支持以 `SELECT @@in_transaction` 读取该状态，因此使用 `information_schema.innodb_trx` 确认当前连接存在活动 InnoDB 事务。该检查只用于观察连接 A 的事务和锁状态，不改变业务 SQL、锁顺序或最终判定条件。
+
+```sql
+SELECT
+  trx_mysql_thread_id,
+  trx_state,
+  trx_started,
+  trx_rows_locked,
+  trx_rows_modified
+FROM information_schema.innodb_trx
+WHERE trx_mysql_thread_id = CONNECTION_ID();
+```
+
 ## C01：同一部件并发安装
 
 业务目标：同一部件最多一条 active 安装记录。连接 A 先提交安装事实，连接 B 醒来后必须失败。
@@ -76,6 +89,15 @@ VALUES (
 UPDATE component
 SET current_status = 'installed'
 WHERE component_id = 9207;
+
+SELECT
+  trx_mysql_thread_id,
+  trx_state,
+  trx_started,
+  trx_rows_locked,
+  trx_rows_modified
+FROM information_schema.innodb_trx
+WHERE trx_mysql_thread_id = CONNECTION_ID();
 ```
 
 保持事务不提交。
@@ -168,6 +190,15 @@ VALUES (
 UPDATE component
 SET current_status = 'installed'
 WHERE component_id = 9208;
+
+SELECT
+  trx_mysql_thread_id,
+  trx_state,
+  trx_started,
+  trx_rows_locked,
+  trx_rows_modified
+FROM information_schema.innodb_trx
+WHERE trx_mysql_thread_id = CONNECTION_ID();
 ```
 
 保持事务不提交。
@@ -258,6 +289,15 @@ VALUES (
   NULL,
   9201
 );
+
+SELECT
+  trx_mysql_thread_id,
+  trx_state,
+  trx_started,
+  trx_rows_locked,
+  trx_rows_modified
+FROM information_schema.innodb_trx
+WHERE trx_mysql_thread_id = CONNECTION_ID();
 ```
 
 保持事务不提交。
@@ -349,6 +389,15 @@ VALUES (
 UPDATE component
 SET current_status = 'installed'
 WHERE component_id = 9210;
+
+SELECT
+  trx_mysql_thread_id,
+  trx_state,
+  trx_started,
+  trx_rows_locked,
+  trx_rows_modified
+FROM information_schema.innodb_trx
+WHERE trx_mysql_thread_id = CONNECTION_ID();
 ```
 
 保持事务不提交。

@@ -257,39 +257,69 @@ SELECT 'C11 new work orders should be created as open by trigger/procedure' AS c
        'Verify trg_phase4_maintenance_bi_rules, sp_create_maintenance_order SHOW CREATE output, and IT57-IT61 invalid test results' AS manual_check;
 
 -- 7. 解除待维修时间一致性。
+-- Release 只审计同一待维修周期内的事件。部件 release 后允许再次安装、
+-- 再次拆卸和再次维修，因此下一次安装之后的未来生命周期事件不能反向
+-- 判定早期 release 记录异常。
 SELECT 'R01 release earlier than latest removal' AS check_name,
        COUNT(*) AS anomaly_count
 FROM maintenance_release_record rel
-JOIN (
-  SELECT component_id, MAX(removed_at) AS latest_removed_at
-  FROM installation_record
-  WHERE removed_at IS NOT NULL
-  GROUP BY component_id
-) AS latest ON latest.component_id = rel.component_id
-WHERE rel.released_at < latest.latest_removed_at;
+WHERE EXISTS (
+  SELECT 1
+  FROM installation_record ir
+  WHERE ir.component_id = rel.component_id
+    AND ir.removed_at IS NOT NULL
+    AND ir.removed_at > rel.released_at
+    AND ir.removed_at < COALESCE(
+      (
+        SELECT MIN(next_ir.installed_at)
+        FROM installation_record next_ir
+        WHERE next_ir.component_id = rel.component_id
+          AND next_ir.installed_at > rel.released_at
+      ),
+      CAST('9999-12-31 23:59:59' AS DATETIME)
+    )
+);
 
 SELECT 'R02 release earlier than latest completed maintenance' AS check_name,
        COUNT(*) AS anomaly_count
 FROM maintenance_release_record rel
-JOIN (
-  SELECT component_id, MAX(completed_at) AS latest_completed_at
-  FROM maintenance_record
-  WHERE status = 'completed'
-    AND completed_at IS NOT NULL
-  GROUP BY component_id
-) AS latest ON latest.component_id = rel.component_id
-WHERE rel.released_at < latest.latest_completed_at;
+WHERE EXISTS (
+  SELECT 1
+  FROM maintenance_record mr
+  WHERE mr.component_id = rel.component_id
+    AND mr.status = 'completed'
+    AND mr.completed_at IS NOT NULL
+    AND mr.completed_at > rel.released_at
+    AND mr.completed_at < COALESCE(
+      (
+        SELECT MIN(next_ir.installed_at)
+        FROM installation_record next_ir
+        WHERE next_ir.component_id = rel.component_id
+          AND next_ir.installed_at > rel.released_at
+      ),
+      CAST('9999-12-31 23:59:59' AS DATETIME)
+    )
+);
 
 SELECT 'R03 release earlier than latest cancelled maintenance sent_at' AS check_name,
        COUNT(*) AS anomaly_count
 FROM maintenance_release_record rel
-JOIN (
-  SELECT component_id, MAX(sent_at) AS latest_cancel_event_at
-  FROM maintenance_record
-  WHERE status = 'cancelled'
-  GROUP BY component_id
-) AS latest ON latest.component_id = rel.component_id
-WHERE rel.released_at < latest.latest_cancel_event_at;
+WHERE EXISTS (
+  SELECT 1
+  FROM maintenance_record mr
+  WHERE mr.component_id = rel.component_id
+    AND mr.status = 'cancelled'
+    AND mr.sent_at > rel.released_at
+    AND mr.sent_at < COALESCE(
+      (
+        SELECT MIN(next_ir.installed_at)
+        FROM installation_record next_ir
+        WHERE next_ir.component_id = rel.component_id
+          AND next_ir.installed_at > rel.released_at
+      ),
+      CAST('9999-12-31 23:59:59' AS DATETIME)
+    )
+);
 
 -- 8. 退役一致性，期望 anomaly_count = 0。
 SELECT 'D01 retired component without retirement record' AS check_name,

@@ -613,7 +613,7 @@ USE aviation_maintenance_stage4_test;
 
 -- IT76 | account=DBA-test | SQL=raw INSERT closed installation removed_at=takeoff_time | layer=trigger | expected=removed_at cannot fall inside an existing flight interval | rollback=yes | residue=no installation
 -- INSERT INTO installation_record(component_id, aircraft_id, position_code, installed_at, install_reason, installed_by, removed_at, removed_by, remove_reason)
--- VALUES (9207, 9201, 'P4TEST-IT76', '2026-06-01 08:00:00', 'raw closed install', 9201, '2026-06-02 09:00:00', 9202, 'remove at takeoff');
+-- VALUES (9207, 9201, 'P4TEST-IT76', '2026-06-02 08:30:00', 'raw closed install', 9201, '2026-06-02 09:00:00', 9202, 'remove at takeoff');
 
 -- IT77 | account=DBA-test | SQL=raw INSERT flight partial overlap | layer=trigger | expected=flight interval cannot partially overlap an installation interval | rollback=yes | residue=no flight
 -- INSERT INTO flight_log(aircraft_id, mission_no, mission_type, takeoff_time, landing_time, remark)
