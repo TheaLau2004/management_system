@@ -2,7 +2,7 @@
 
 本文档正文使用中文，数据库表名、字段名、约束名和状态枚举采用英文，以便与 MySQL 脚本保持一致。
 
-本阶段只实现 9 张核心表、基础约束、基础索引、少量演示数据和 DDL 层可验证的合法/非法测试。不创建 NACA 表、性能表、触发器、存储过程、视图、FastAPI 或 Vue。
+本阶段只实现 9 张核心表、基础约束、基础索引、少量演示数据和 DDL 层可验证的合法/非法测试。不创建非核心扩展表、性能表、触发器、存储过程、视图、FastAPI 或 Vue。
 
 ## 1. 脚本执行顺序
 
@@ -230,7 +230,7 @@ MySQL 8.0.45 会实际检查 `CHECK` 约束。本阶段使用 `CHECK` 实现行�
 - `database/03_core_seed.sql` 使用显式事务保护：`START TRANSACTION` 位于所有 seed `INSERT` 之前，`COMMIT` 位于所有 seed `INSERT` 之后。
 - 重复执行 seed 时应由主键或唯一约束报错，不得静默覆盖已有演示或正式数据。
 - `database/02_core_schema.sql` 仍只包含 9 张核心表。
-- 未创建 NACA 表或性能表，未引用 `aviation_maintenance_perf`。
+- 未创建非核心扩展表或性能表，未引用 `aviation_maintenance_perf`。
 
 ## 9. seed 数据说明
 

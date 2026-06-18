@@ -159,12 +159,7 @@ retirement_record
 本阶段不得出现：
 
 ```text
-naca_import_batch
-airfoil
-airfoil_coordinate
-airfoil_polar_condition
-airfoil_polar_point
-component_model_airfoil
+非核心扩展表
 performance_dataset
 performance_test_result
 ```
@@ -457,7 +452,7 @@ operator_user
 retirement_record
 ```
 
-未出现 NACA 表、性能表或阶段 4 对象。
+未出现非核心扩展表、性能表或阶段 4 对象。
 
 ### 15.4 关键表结构摘要
 

@@ -10,9 +10,8 @@ hide circle
 class Aircraft <<核心业务>> {
   +aircraft_id: BIGINT
   +aircraft_no: VARCHAR
-  +model: VARCHAR
+  +aircraft_model: VARCHAR
   +service_status: VARCHAR
-  +commissioned_date: DATE
   +created_at: DATETIME
 }
 
@@ -23,8 +22,7 @@ class ComponentModel <<核心业务>> {
   +category: VARCHAR
   +design_life_hours: DECIMAL
   +maintenance_interval_hours: DECIMAL
-  +applicable_aircraft_model: VARCHAR
-  +created_at: DATETIME
+  +description: TEXT
 }
 
 class Component <<核心业务>> {
@@ -33,9 +31,8 @@ class Component <<核心业务>> {
   +model_id: BIGINT
   +batch_no: VARCHAR
   +manufacture_date: DATE
+  +inbound_at: DATETIME
   +current_status: VARCHAR
-  +total_flight_hours: DECIMAL
-  +is_retired: BOOLEAN
   +created_at: DATETIME
 }
 
@@ -48,20 +45,33 @@ class InstallationRecord <<历史记录>> {
   +removed_at: DATETIME
   +install_reason: VARCHAR
   +remove_reason: VARCHAR
-  +operator_id: BIGINT
-  +active_component_id: BIGINT <<generated>>
-  +active_aircraft_slot: VARCHAR <<generated>>
+  +installed_by: BIGINT
+  +removed_by: BIGINT
 }
 
 class MaintenanceRecord <<历史记录>> {
   +maintenance_id: BIGINT
   +component_id: BIGINT
   +maintenance_type: VARCHAR
+  +fault_description: TEXT
+  +status: VARCHAR
+  +result: VARCHAR
+  +created_at: DATETIME
+  +sent_at: DATETIME
   +started_at: DATETIME
   +completed_at: DATETIME
-  +result: VARCHAR
-  +description: TEXT
-  +technician_id: BIGINT
+  +cancel_reason: VARCHAR
+  +responsible_by: BIGINT
+}
+
+class MaintenanceReleaseRecord <<历史记录>> {
+  +release_id: BIGINT
+  +component_id: BIGINT
+  +released_at: DATETIME
+  +release_reason: VARCHAR
+  +check_conclusion: TEXT
+  +released_by: BIGINT
+  +remark: TEXT
 }
 
 class FlightLog <<使用记录>> {
@@ -71,13 +81,13 @@ class FlightLog <<使用记录>> {
   +mission_type: VARCHAR
   +takeoff_time: DATETIME
   +landing_time: DATETIME
-  +flight_hours: DECIMAL
-  +created_at: DATETIME
+  +remark: TEXT
 }
 
 class RetirementRecord <<审计记录>> {
   +retirement_id: BIGINT
   +component_id: BIGINT
+  +source_maintenance_id: BIGINT
   +retired_at: DATETIME
   +reason: VARCHAR
   +approved_by: BIGINT
@@ -89,102 +99,53 @@ class OperatorUser <<责任主体>> {
   +operator_no: VARCHAR
   +name: VARCHAR
   +role: VARCHAR
-  +department: VARCHAR
   +is_active: BOOLEAN
-}
-
-class OperationAuditLog <<审计记录>> {
-  +audit_id: BIGINT
-  +operator_id: BIGINT
-  +operation_type: VARCHAR
-  +target_table: VARCHAR
-  +target_id: BIGINT
-  +detail: JSON
   +created_at: DATETIME
-}
-
-class Airfoil <<NACA数据>> {
-  +airfoil_id: BIGINT
-  +airfoil_code: VARCHAR
-  +airfoil_name: VARCHAR
-  +series_type: VARCHAR
-  +max_camber_percent: DECIMAL
-  +max_camber_position_percent: DECIMAL
-  +thickness_percent: DECIMAL
-  +source_file: VARCHAR
-}
-
-class AirfoilCoordinate <<NACA数据>> {
-  +coordinate_id: BIGINT
-  +airfoil_id: BIGINT
-  +point_order: INT
-  +x_coord: DECIMAL
-  +y_coord: DECIMAL
-}
-
-class AirfoilPolarCondition <<NACA数据>> {
-  +condition_id: BIGINT
-  +airfoil_id: BIGINT
-  +reynolds_number: DECIMAL
-  +mach_number: DECIMAL
-  +ncrit: DECIMAL
-  +source_file: VARCHAR
-}
-
-class AirfoilPolarPoint <<NACA数据>> {
-  +point_id: BIGINT
-  +condition_id: BIGINT
-  +alpha: DECIMAL
-  +cl: DECIMAL
-  +cd: DECIMAL
-  +cdp: DECIMAL
-  +cm: DECIMAL
-  +top_xtr: DECIMAL
-  +bot_xtr: DECIMAL
-  +cpmin: DECIMAL
-  +xcp: DECIMAL
-}
-
-class ComponentModelAirfoil <<关联表>> {
-  +model_id: BIGINT
-  +airfoil_id: BIGINT
-  +usage_position: VARCHAR
-  +remark: VARCHAR
 }
 
 ComponentModel "1" -- "0..*" Component : 定义型号
 Aircraft "1" -- "0..*" InstallationRecord : 装配历史
 Component "1" -- "0..*" InstallationRecord : 生命周期区间
 Component "1" -- "0..*" MaintenanceRecord : 维修历史
+Component "1" -- "0..*" MaintenanceReleaseRecord : 解除待维修历史
 Aircraft "1" -- "0..*" FlightLog : 飞行日志
 Component "1" -- "0..1" RetirementRecord : 退役审计
+MaintenanceRecord "0..1" -- "0..1" RetirementRecord : 可作为退役来源
 
-OperatorUser "1" -- "0..*" InstallationRecord : 执行安装/拆卸
-OperatorUser "1" -- "0..*" MaintenanceRecord : 负责维修
+OperatorUser "1" -- "0..*" InstallationRecord : 安装/拆卸责任
+OperatorUser "1" -- "0..*" MaintenanceRecord : 维修责任
+OperatorUser "1" -- "0..*" MaintenanceReleaseRecord : 解除责任
 OperatorUser "1" -- "0..*" RetirementRecord : 审批退役
-OperatorUser "1" -- "0..*" OperationAuditLog : 产生审计
 
-Airfoil "1" -- "0..*" AirfoilCoordinate : 几何坐标
-Airfoil "1" -- "0..*" AirfoilPolarCondition : 计算条件
-AirfoilPolarCondition "1" -- "0..*" AirfoilPolarPoint : 攻角性能点
+note right of Component
+  current_status 只允许：
+  available
+  installed
+  maintenance_pending
+  under_maintenance
+  retired
 
-ComponentModel "1" -- "0..*" ComponentModelAirfoil : 采用翼型
-Airfoil "1" -- "0..*" ComponentModelAirfoil : 支撑型号设计
+  不单独保存 is_retired。
+  不手工保存 total_flight_hours。
+end note
 
 note right of InstallationRecord
   removed_at 为空表示当前有效安装。
-  MySQL 可用 generated column + unique index
-  保证同一部件同一时刻只能安装一次。
+  关闭安装记录时必须同时记录
+  removed_at、removed_by、remove_reason。
+  安装区间采用 [installed_at, removed_at)。
+end note
+
+note bottom of FlightLog
+  flight_log 不直接保存 component_id。
+  不手工保存 flight_hours。
+  部件飞行经历通过飞机和安装区间推导。
 end note
 
 note bottom of Component
-  退役使用 is_retired/current_status 标记，
+  退役使用 retirement_record
+  和 current_status='retired' 表达。
   核心业务数据禁止物理删除。
-end note
-
-note bottom of Airfoil
-  NACA 四位翼型可从编号解析：
-  最大弯度、弯度位置、厚度。
 end note
 
 @enduml

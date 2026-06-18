@@ -1,7 +1,7 @@
 -- 阶段 4 Step B 测试库专用结构脚本。
 -- 来源：阶段 3 已验收的 database/02_core_schema.sql。
 -- Scope: 9 core lifecycle tables only.
--- No NACA tables, no performance tables, no triggers, no procedures, no views.
+-- No non-core extension tables, no performance tables, no triggers, no procedures, no views.
 -- 仅用于 aviation_maintenance_stage4_test，不得用于 aviation_maintenance 或 aviation_maintenance_perf。
 -- 本副本只切换目标测试库，不修改阶段 3 已验收九表结构。
 

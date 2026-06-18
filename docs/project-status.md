@@ -2,7 +2,7 @@
 
 ## Current Phase
 
-Phase 0: Project environment and repository baseline.
+Phase 5 completed: transaction design and verification passed in the isolated test database. Phase 6 has not started.
 
 ## Confirmed Conditions
 
@@ -17,7 +17,7 @@ Phase 0: Project environment and repository baseline.
 - Official database: `aviation_maintenance`.
 - Performance test database: `aviation_maintenance_perf`.
 - 10k, 100k, and 1m scale performance experiments are confirmed teacher requirements.
-- NACA data is course-provided engineering support data.
+- Project 1 scope excludes the separate course data module; that data belongs to a separate project.
 
 ## Phase 0 Scope
 
@@ -38,15 +38,14 @@ Not allowed in Phase 0:
 - Database modification.
 - Business API development.
 - Vue page development.
-- NACA data import.
+- External data import outside Project 1 scope.
 - Performance data generation.
 
 ## Current Repository Observations
 
-- `backend/main.py` exists and is currently empty.
-- `frontend/` exists and is currently empty.
-- `.venv/` exists and contains FastAPI and Uvicorn.
-- Git has not been initialized in the workspace yet.
+- Phase 3 core schema, Phase 4 database rules, and Phase 5 transaction verification have been completed in project files.
+- Frontend and backend directories exist for later application integration.
+- Git has been initialized.
 
 ## Pending Manual Checks
 
@@ -60,12 +59,13 @@ SHOW DATABASES LIKE 'aviation_maintenance_perf';
 
 ## Next Phase
 
-Phase 1: Requirements, business assumptions, and component state machine.
+Phase 6: Complex business queries.
 
 Planned outputs:
 
-- `docs/requirements-traceability.md`
-- `docs/business-assumptions.md`
-- `docs/component-state-machine.md`
+- lifecycle timeline query
+- current aircraft assembly query
+- component installation and flight usage statistics
+- maintenance, replacement, retirement, and operator workload statistics
 
-Phase 1 must not write SQL until the business assumptions and state transitions are reviewed.
+Phase 6 must include only lifecycle and maintenance queries from Project 1.

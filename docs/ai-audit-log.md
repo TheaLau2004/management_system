@@ -13,5 +13,5 @@ This file records AI-assisted work from the beginning of the project. Do not inc
 - Distinguish current active installation uniqueness from historical interval overlap.
 - Avoid switching from FastAPI to Flask without explicit approval.
 - Avoid duplicate sources of truth between status fields and lifecycle records.
-- State the business assumptions behind NACA-to-component-model associations.
+- Record the project-scope correction that removed the wrongly added separate data module from Project 1.
 - Record the performance experiment correction: the 10k/100k/1m requirement is now confirmed by teacher supplement material.

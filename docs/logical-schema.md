@@ -15,13 +15,12 @@
 3. `docs/component-state-machine.md`
 4. `项目1-航空部件生命周期与维修管理系统.pdf`
 5. 教师补充实践要求截图
-6. 课程提供的 NACA 数据说明和实际数据文件
 
 ### 1.2 本阶段边界
 
 本阶段只完成概念设计和逻辑设计：
 
-- 明确核心实体、NACA 支撑实体及其关系。
+- 明确核心生命周期实体及其关系。
 - 明确主键、外键、基数、可空性、唯一性和状态字段设计。
 - 明确生命周期追溯、安装区间、维修工单、退役记录和飞行统计的事实来源。
 - 明确哪些规则后续应由数据库约束、触发器、事务或应用层校验实现。
@@ -33,7 +32,7 @@
 - 不创建触发器、存储过程或视图。
 - 不修改 MySQL 数据库。
 - 不开发 FastAPI 或 Vue。
-- 不导入 NACA 数据。
+- 不导入项目外部工程数据。
 - 不生成性能测试数据。
 
 ### 1.3 与阶段 1 的一致性声明
@@ -82,8 +81,7 @@
 | 主键 | `model_id` |
 | 业务唯一键 | `model_code` |
 | 主要字段 | `model_code`、`model_name`、`category`、`design_life_hours`、`maintenance_interval_hours`、`description` |
-| 主要关系 | 一个型号可以对应多个 `component`；一个型号可以通过 `component_model_airfoil` 关联零个或多个 `airfoil` |
-| NACA 关系 | 只有适用的气动类型号才建立 NACA 翼型关联；非气动类型号不强制关联 |
+| 主要关系 | 一个型号可以对应多个 `component` |
 
 `design_life_hours` 用于设计寿命判断。部件累计飞行小时数不在 `component` 中手工保存，而是从飞行记录和安装区间计算得到；达到设计寿命后仍需通过正式退役事务退役。
 
@@ -229,84 +227,7 @@
 
 `role` 只作为人员角色说明，不作为某条业务事实的责任来源。某次安装、拆卸、维修或审批的责任人，应以对应业务记录中的外键为准。
 
-## 3. NACA 工程数据支撑实体
-
-### 3.1 NACA 模块定位
-
-NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动类 `component_model` 建立可解释关联。它不能取代部件生命周期主线，也不能把复制扩增数据称为真实工程数据。
-
-阶段 2 只进行逻辑设计。具体字段是否完全覆盖实际文件格式，需要在阶段 7 先展示真实文件样例和解析结论后再冻结。
-
-### 3.2 `naca_import_batch`：NACA 导入批次
-
-`naca_import_batch` 记录一次 NACA 数据导入的来源和状态，用于区分原始数据、清理后的演示数据和合成测试数据。
-
-| 设计项 | 逻辑说明 |
-|---|---|
-| 主键 | `import_batch_id` |
-| 主要字段 | `source_path`、`source_kind`、`imported_at`、`status`、`note` |
-| 来源类型 | `source_kind` 可区分 `original`、`cleaned_demo`、`synthetic_test`、`manual_demo` 等概念 |
-| 后续用途 | 支持重复导入幂等性、错误批次回滚或清理 |
-
-所有进入系统的 NACA 工程数据都必须属于一个 `naca_import_batch`。即使是手工演示数据，也必须先创建导入批次；不允许出现无来源批次的 NACA 数据。原始数据、清洗演示数据、合成性能数据、手工演示数据必须可区分，且合成数据不得描述为真实工程数据。失败批次后续可以按批次清理，但清理失败批次不得误删其他成功批次。
-
-### 3.3 `airfoil`：翼型
-
-`airfoil` 表示一个翼型定义。
-
-| 设计项 | 逻辑说明 |
-|---|---|
-| 主键 | `airfoil_id` |
-| 业务唯一键 | `airfoil_code` |
-| 外键 | `import_batch_id` 不可空，追溯到 `naca_import_batch` |
-| 主要字段 | `airfoil_code`、`airfoil_name`、`series_type`、`thickness_percent`、`source_note` |
-
-### 3.4 `airfoil_coordinate`：翼型坐标点
-
-`airfoil_coordinate` 保存翼型几何坐标。
-
-| 设计项 | 逻辑说明 |
-|---|---|
-| 主键 | `coordinate_id` |
-| 外键 | `airfoil_id`、`import_batch_id`，其中 `import_batch_id` 不可空 |
-| 主要字段 | `point_order`、`x_coord`、`y_coord`、`surface` |
-| 唯一性建议 | 同一 `airfoil_id` 下 `point_order` 不重复 |
-
-### 3.5 `airfoil_polar_condition`：极线工况
-
-`airfoil_polar_condition` 表示一组极线实验或计算条件，例如雷诺数、马赫数等。
-
-| 设计项 | 逻辑说明 |
-|---|---|
-| 主键 | `condition_id` |
-| 外键 | `airfoil_id`、`import_batch_id`，其中 `import_batch_id` 不可空 |
-| 主要字段 | `reynolds_number`、`mach_number`、`ncrit`、`source_file` |
-| 关系 | 一个翼型可对应多组极线工况 |
-
-### 3.6 `airfoil_polar_point`：极线数据点
-
-`airfoil_polar_point` 保存某个工况下不同攻角对应的气动数据点。
-
-| 设计项 | 逻辑说明 |
-|---|---|
-| 主键 | `point_id` |
-| 外键 | `condition_id`、`import_batch_id`，其中 `import_batch_id` 不可空 |
-| 主要字段 | `alpha`、`cl`、`cd`、`cdp`、`cm` |
-| 唯一性建议 | 同一 `condition_id` 下 `alpha` 不重复，最终以实际文件精度规则确认 |
-
-### 3.7 `component_model_airfoil`：型号与翼型关联
-
-`component_model_airfoil` 表示部件型号与翼型之间的多对多关系。
-
-| 设计项 | 逻辑说明 |
-|---|---|
-| 主键 | `model_airfoil_id` |
-| 外键 | `model_id`、`airfoil_id` |
-| 主要字段 | `usage_position`、`is_primary`、`relation_note` |
-| 业务含义 | 说明某个气动类部件型号使用或参考某个 NACA 翼型 |
-| 非强制性 | 非气动类 `component_model` 可以没有翼型关联 |
-
-## 4. 关系基数审查
+## 3. 关系基数审查
 
 | 关系 | 基数 | 说明 |
 |---|---:|---|
@@ -319,12 +240,7 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 | `component` 到 `retirement_record` | 1 : 0..1 | 一个部件最多一条有效退役记录 |
 | `maintenance_record` 到 `retirement_record` | 0..1 : 0..1 | 不可修复维修工单最多触发一条退役记录；非维修原因退役可没有来源工单 |
 | `operator_user` 到业务记录 | 1 : N | 同一人员可负责多次安装、拆卸、维修、解除待维修或审批 |
-| `airfoil` 到 `airfoil_coordinate` | 1 : N | 一个翼型包含多个坐标点 |
-| `airfoil` 到 `airfoil_polar_condition` | 1 : N | 一个翼型可有多组极线工况 |
-| `airfoil_polar_condition` 到 `airfoil_polar_point` | 1 : N | 一组工况下有多个攻角数据点 |
-| `component_model` 到 `airfoil` | M : N | 通过 `component_model_airfoil` 实现 |
-
-## 5. 唯一性、可空性和状态字段审查
+## 4. 唯一性、可空性和状态字段审查
 
 ### 5.1 必须唯一的业务编号
 
@@ -334,7 +250,6 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 | `component_model` | `model_code` | 部件型号编码唯一 |
 | `component` | `component_no` | 具体部件编号唯一 |
 | `operator_user` | `operator_no` | 操作人员编号唯一 |
-| `airfoil` | `airfoil_code` | 翼型编码唯一 |
 
 ### 5.2 条件可空字段
 
@@ -357,11 +272,9 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 | `component.current_status` | `available`、`installed`、`maintenance_pending`、`under_maintenance`、`retired` | 当前业务状态的直接记录 | 不能替代安装、维修、退役历史，必须由安装、拆卸、维修、解除待维修、退役等业务事务维护 |
 | `maintenance_record.status` | `open`、`in_progress`、`completed`、`cancelled` | 工单流程状态 | 不能表示维修结果 |
 | `maintenance_record.result` | `repaired`、`needs_rework`、`irreparable` | 维修结果 | 不能表示工单是否活动 |
-| `naca_import_batch.status` | 后续阶段确定 | 导入批次处理状态 | 不能表示部件生命周期状态 |
+## 5. 关键业务规则到逻辑结构的映射
 
-## 6. 关键业务规则到逻辑结构的映射
-
-### 6.1 当前安装唯一
+### 5.1 当前安装唯一
 
 逻辑规则：
 
@@ -372,7 +285,7 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 
 - 阶段 3 和阶段 4 通过数据库约束、触发器或事务检查实现。
 
-### 6.2 历史安装区间不得重叠
+### 5.2 历史安装区间不得重叠
 
 逻辑规则：
 
@@ -385,7 +298,7 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 - `[2026-06-01 08:00, 2026-06-10 12:00)` 与 `[2026-06-10 12:00, 2026-06-20 12:00)` 不重叠。
 - `[2026-06-01 08:00, 2026-06-10 12:00)` 与 `[2026-06-10 11:59, 2026-06-20 12:00)` 重叠。
 
-### 6.3 时间合理性
+### 5.3 时间合理性
 
 统一规则：
 
@@ -403,7 +316,7 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 - 已完成维修时：`maintenance_record.completed_at > maintenance_record.started_at`
 - `retirement_record.retired_at` 不早于入库、安装、拆卸、维修等已发生事件时间。
 
-### 6.4 退役后不得遗留活动维修工单
+### 5.4 退役后不得遗留活动维修工单
 
 逻辑规则：
 
@@ -417,7 +330,7 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 - 部件为 `retired`，但存在 `open` 工单：严重一致性错误。
 - 部件为 `retired`，但存在 `in_progress` 工单：严重一致性错误。
 
-### 6.5 飞行统计不直接关联部件
+### 5.5 飞行统计不直接关联部件
 
 逻辑规则：
 
@@ -430,7 +343,7 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 - `installation_record.installed_at <= flight_log.takeoff_time`
 - `flight_log.landing_time <= installation_record.removed_at`，若 `removed_at` 为空则表示当前安装仍有效
 
-## 7. 生命周期追溯路径
+## 6. 生命周期追溯路径
 
 通过 `component.component_no` 追溯完整生命周期时，逻辑路径如下：
 
@@ -441,9 +354,8 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 5. 通过 `maintenance_release_record.component_id` 查询解除待维修历史。
 6. 通过 `retirement_record.component_id` 查询退役事实；若 `retirement_record.source_maintenance_id` 非空，可从 `maintenance_record` 直接追溯到触发退役的不可修复维修工单。
 7. 若需要统计飞行经历，通过安装区间与 `flight_log` 联接计算。
-8. 若型号适用，可通过 `component_model_airfoil` 查询关联的 NACA 翼型和气动数据。
 
-## 8. 阶段 2 覆盖检查
+## 7. 阶段 2 覆盖检查
 
 | 要求 | 本设计中的体现 |
 |---|---|
@@ -453,11 +365,9 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 | 退役事实唯一 | `retirement_record` 与 `component` 为 1 : 0..1；不可修复维修可通过 `source_maintenance_id` 直接追溯 |
 | 飞行统计严格按安装区间 | `flight_log` 不直接关联部件，通过飞机和时间区间计算 |
 | 责任人可追溯 | `operator_user` 与安装、拆卸、维修、解除待维修、退役审批关联 |
-| NACA 数据支撑 | `airfoil`、`airfoil_coordinate`、`airfoil_polar_condition`、`airfoil_polar_point`、`component_model_airfoil` |
-| 原始数据与合成数据区分 | `naca_import_batch.source_kind` 提供逻辑区分 |
 | 性能实验准备 | 核心事实表具备后续生成 1 万、10 万、100 万性能数据的稳定口径，但本阶段不生成数据 |
 
-## 9. 暂缓设计项
+## 8. 暂缓设计项
 
 以下内容不进入阶段 2 的实体设计，留到后续阶段按实际需要处理：
 
@@ -466,11 +376,10 @@ NACA 模块用于保存课程提供的翼型工程数据，并与适用的气动
 - FastAPI 请求/响应模型：留到 API 阶段。
 - Vue 页面状态模型：留到前端阶段。
 
-## 10. 待后续确认但不阻塞阶段 2 的事项
+## 9. 待后续确认但不阻塞阶段 2 的事项
 
 | 事项 | 当前处理 |
 |---|---|
-| NACA 实际文件列名和精度 | 阶段 7 先检查真实文件样例后再冻结导入字段 |
 | `aircraft.service_status` 的枚举范围 | 阶段 3 前可根据演示数据简化确定 |
 | `operator_user.role` 是否需要多角色表 | 当前只作为说明字段，责任事实由业务记录外键表达 |
 | `maintenance_record.maintenance_type` 的枚举范围 | 阶段 3 前根据演示场景确定 |

@@ -1,6 +1,6 @@
 -- Phase 3: core schema for aviation_maintenance.
 -- Scope: 9 core lifecycle tables only.
--- No NACA tables, no performance tables, no triggers, no procedures, no views.
+-- No non-core extension tables, no performance tables, no triggers, no procedures, no views.
 -- This script intentionally does not DROP existing business tables.
 
 USE aviation_maintenance;

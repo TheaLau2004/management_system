@@ -103,66 +103,6 @@ entity "operator_user\n业务操作人员" as operator_user {
   created_at
 }
 
-entity "naca_import_batch\nNACA 导入批次" as naca_import_batch {
-  * import_batch_id
-  --
-  source_path
-  source_kind
-  imported_at
-  status
-  note
-}
-
-entity "airfoil\n翼型" as airfoil {
-  * airfoil_id
-  --
-  airfoil_code
-  airfoil_name
-  import_batch_id
-  series_type
-  thickness_percent
-  source_note
-}
-
-entity "airfoil_coordinate\n翼型坐标点" as airfoil_coordinate {
-  * coordinate_id
-  --
-  import_batch_id
-  point_order
-  x_coord
-  y_coord
-  surface
-}
-
-entity "airfoil_polar_condition\n极线工况" as airfoil_polar_condition {
-  * condition_id
-  --
-  import_batch_id
-  reynolds_number
-  mach_number
-  ncrit
-  source_file
-}
-
-entity "airfoil_polar_point\n极线数据点" as airfoil_polar_point {
-  * point_id
-  --
-  import_batch_id
-  alpha
-  cl
-  cd
-  cdp
-  cm
-}
-
-entity "component_model_airfoil\n型号-翼型关联" as component_model_airfoil {
-  * model_airfoil_id
-  --
-  usage_position
-  is_primary
-  relation_note
-}
-
 component_model ||--o{ component : defines
 component ||--o{ installation_record : has_install_history
 aircraft ||--o{ installation_record : hosts
@@ -177,16 +117,6 @@ operator_user |o--o{ installation_record : removed_by
 operator_user ||--o{ maintenance_record : responsible_by
 operator_user ||--o{ maintenance_release_record : released_by
 operator_user ||--o{ retirement_record : approved_by
-
-naca_import_batch ||--o{ airfoil : imports_airfoil
-naca_import_batch ||--o{ airfoil_coordinate : imports_coordinates
-naca_import_batch ||--o{ airfoil_polar_condition : imports_conditions
-naca_import_batch ||--o{ airfoil_polar_point : imports_points
-airfoil ||--o{ airfoil_coordinate : has_coordinates
-airfoil ||--o{ airfoil_polar_condition : has_polar_conditions
-airfoil_polar_condition ||--o{ airfoil_polar_point : has_polar_points
-component_model ||--o{ component_model_airfoil : may_link_airfoil
-airfoil ||--o{ component_model_airfoil : may_support_model
 
 note right of component
 current_status 只允许：
@@ -262,13 +192,6 @@ note bottom of retirement_record
 因 irreparable 退役时，
 retirement_record.source_maintenance_id
 必须指向该 completed + irreparable 工单。
-end note
-
-note bottom of component_model_airfoil
-NACA 模块用于工程数据支撑，
-不能取代部件生命周期主线。
-只有适用的气动类 component_model
-才建立型号与 airfoil 的关联。
 end note
 
 @enduml

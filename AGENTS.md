@@ -29,10 +29,10 @@
 - Frontend: Vue.
 - Official database name: `aviation_maintenance`.
 - Performance test database name: `aviation_maintenance_perf`.
-- NACA data is course-provided engineering support data and must not replace the lifecycle-management core.
+- Project 1 does not include the separate course data module; keep the scope focused on aviation component lifecycle and maintenance management.
 
 ## Phase Discipline
 
 - Work in explicit phases.
 - Phase 0 is environment and repository baseline only.
-- Do not create business tables, triggers, stored procedures, APIs, Vue pages, NACA imports, or performance data during Phase 0.
+- Do not create business tables, triggers, stored procedures, APIs, Vue pages, external data imports, or performance data during Phase 0.

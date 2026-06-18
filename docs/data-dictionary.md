@@ -34,7 +34,7 @@
 | `model_id` | 型号主键 | BIGINT | 否 | 主键 | - | - | 系统内部标识 | 主键 | - |
 | `model_code` | 型号编码 | VARCHAR(64) | 否 | 唯一 | - | - | 一个型号一个编码 | 业务事实 | 供 `component` 引用 |
 | `model_name` | 型号名称 | VARCHAR(100) | 否 | 否 | - | - | 展示型号名称 | 业务事实 | - |
-| `category` | 部件类别 | VARCHAR(64) | 否 | 否 | - | 后续确定 | 区分气动类、结构类、航电类等 | 业务分类 | 是否适合关联 NACA 不只由单个字段武断决定 |
+| `category` | 部件类别 | VARCHAR(64) | 否 | 否 | - | 后续确定 | 区分机械类、结构类、航电类、液压类等 | 业务分类 | 用于统计和筛选 |
 | `design_life_hours` | 设计寿命小时 | DECIMAL(10,2) | 条件可空 | 否 | - | 大于 0 | 有寿命要求的型号应填写 | 业务事实 | 累计飞行小时由查询计算，不保存在 `component` |
 | `maintenance_interval_hours` | 建议维修间隔小时 | DECIMAL(10,2) | 条件可空 | 否 | - | 大于 0 | 用于统计和预警分析 | 业务事实 | 加分统计可使用 |
 | `description` | 型号说明 | TEXT | 是 | 否 | - | - | 说明型号用途 | 说明信息 | - |
@@ -149,82 +149,7 @@
 
 同一 `operator_user` 可在不同记录中承担安装人、拆卸人、维修负责人、解除待维修责任人或退役审批人。
 
-## 11. `naca_import_batch`：NACA 导入批次
-
-| 字段名 | 中文名称 | 推荐类型 | 可空性 | 唯一性 | 引用对象 | 允许值 | 业务规则 | 事实地位 | 备注 |
-|---|---|---:|---|---|---|---|---|---|---|
-| `import_batch_id` | 导入批次主键 | BIGINT | 否 | 主键 | - | - | 系统内部标识 | 主键 | - |
-| `source_path` | 来源路径 | VARCHAR(500) | 否 | 否 | - | - | 记录文件或目录来源 | 数据血缘 | 不在报告中泄露敏感路径时可脱敏展示 |
-| `source_kind` | 来源类型 | VARCHAR(32) | 否 | 否 | - | `original`、`cleaned_demo`、`synthetic_test`、`manual_demo` 等 | 区分原始 NACA、正式演示清洗数据、合成测试数据和手工演示数据 | 数据血缘 | 不得把合成数据称为真实工程数据 |
-| `imported_at` | 导入时间 | DATETIME | 否 | 否 | - | - | 记录导入时间 | 审计辅助 | - |
-| `status` | 批次状态 | VARCHAR(32) | 否 | 否 | - | 后续确定 | 表示导入成功、失败或已清理 | 状态说明 | 非部件生命周期状态 |
-| `note` | 备注 | TEXT | 是 | 否 | - | - | 记录导入说明 | 说明信息 | - |
-
-所有进入系统的 NACA 工程数据都必须属于一个导入批次。`airfoil`、`airfoil_coordinate`、`airfoil_polar_condition`、`airfoil_polar_point` 的 `import_batch_id` 均不可空。即使是手工演示数据，也必须先创建 `source_kind = manual_demo` 之类的批次。失败批次后续可以按批次清理，但清理失败批次不得误删其他成功批次。
-
-## 12. `airfoil`：翼型
-
-| 字段名 | 中文名称 | 推荐类型 | 可空性 | 唯一性 | 引用对象 | 允许值 | 业务规则 | 事实地位 | 备注 |
-|---|---|---:|---|---|---|---|---|---|---|
-| `airfoil_id` | 翼型主键 | BIGINT | 否 | 主键 | - | - | 系统内部标识 | 主键 | - |
-| `airfoil_code` | 翼型编码 | VARCHAR(64) | 否 | 唯一 | - | - | 例如 NACA 编码 | 工程数据事实 | 具体命名以真实文件为准 |
-| `airfoil_name` | 翼型名称 | VARCHAR(100) | 条件可空 | 否 | - | - | 若文件提供则记录 | 工程数据事实 | - |
-| `series_type` | 系列类型 | VARCHAR(64) | 条件可空 | 否 | - | - | 如四位数、五位数等 | 工程数据分类 | 不根据文件名想当然解析 |
-| `thickness_percent` | 厚度百分比 | DECIMAL(8,4) | 条件可空 | 否 | - | 大于 0 | 若可可靠解析则记录 | 工程数据事实 | 阶段 7 冻结 |
-| `source_note` | 来源说明 | TEXT | 是 | 否 | - | - | 记录来源或解析说明 | 数据血缘 | - |
-| `import_batch_id` | 导入批次主键 | BIGINT | 否 | 否 | `naca_import_batch.import_batch_id` | - | 所有翼型数据必须关联导入批次 | 数据血缘 | 手工演示数据也必须先创建批次 |
-
-## 13. `airfoil_coordinate`：翼型坐标点
-
-| 字段名 | 中文名称 | 推荐类型 | 可空性 | 唯一性 | 引用对象 | 允许值 | 业务规则 | 事实地位 | 备注 |
-|---|---|---:|---|---|---|---|---|---|---|
-| `coordinate_id` | 坐标点主键 | BIGINT | 否 | 主键 | - | - | 系统内部标识 | 主键 | - |
-| `airfoil_id` | 翼型主键 | BIGINT | 否 | 否 | `airfoil.airfoil_id` | - | 坐标点属于某个翼型 | 工程数据事实 | - |
-| `point_order` | 点序号 | INT | 否 | 同一翼型内唯一 | - | 大于 0 | 保持坐标顺序 | 工程数据事实 | 便于重建曲线 |
-| `x_coord` | X 坐标 | DECIMAL(12,8) | 否 | 否 | - | - | 保存坐标值 | 工程数据事实 | 精度阶段 7 冻结 |
-| `y_coord` | Y 坐标 | DECIMAL(12,8) | 否 | 否 | - | - | 保存坐标值 | 工程数据事实 | 精度阶段 7 冻结 |
-| `surface` | 表面标记 | VARCHAR(16) | 条件可空 | 否 | - | `upper`、`lower` 等 | 若文件可区分上下表面则记录 | 工程数据分类 | 不强行从文件名推断 |
-| `import_batch_id` | 导入批次主键 | BIGINT | 否 | 否 | `naca_import_batch.import_batch_id` | - | 所有坐标点必须关联导入批次 | 数据血缘 | 不允许无来源批次的 NACA 数据 |
-
-## 14. `airfoil_polar_condition`：极线工况
-
-| 字段名 | 中文名称 | 推荐类型 | 可空性 | 唯一性 | 引用对象 | 允许值 | 业务规则 | 事实地位 | 备注 |
-|---|---|---:|---|---|---|---|---|---|---|
-| `condition_id` | 工况主键 | BIGINT | 否 | 主键 | - | - | 系统内部标识 | 主键 | - |
-| `airfoil_id` | 翼型主键 | BIGINT | 否 | 否 | `airfoil.airfoil_id` | - | 工况属于某个翼型 | 工程数据事实 | - |
-| `reynolds_number` | 雷诺数 | DECIMAL(14,4) | 条件可空 | 否 | - | 大于 0 | 若文件提供则记录 | 工程数据事实 | - |
-| `mach_number` | 马赫数 | DECIMAL(8,5) | 条件可空 | 否 | - | 大于等于 0 | 若文件提供则记录 | 工程数据事实 | - |
-| `ncrit` | 转捩参数 | DECIMAL(8,4) | 条件可空 | 否 | - | - | 若文件提供则记录 | 工程数据事实 | - |
-| `source_file` | 来源文件 | VARCHAR(255) | 否 | 否 | - | - | 记录极线数据来源文件 | 数据血缘 | 阶段 7 根据真实文件确定 |
-| `import_batch_id` | 导入批次主键 | BIGINT | 否 | 否 | `naca_import_batch.import_batch_id` | - | 所有极线工况必须关联导入批次 | 数据血缘 | 便于失败批次清理 |
-
-## 15. `airfoil_polar_point`：极线数据点
-
-| 字段名 | 中文名称 | 推荐类型 | 可空性 | 唯一性 | 引用对象 | 允许值 | 业务规则 | 事实地位 | 备注 |
-|---|---|---:|---|---|---|---|---|---|---|
-| `point_id` | 极线点主键 | BIGINT | 否 | 主键 | - | - | 系统内部标识 | 主键 | - |
-| `condition_id` | 工况主键 | BIGINT | 否 | 否 | `airfoil_polar_condition.condition_id` | - | 数据点属于某组工况 | 工程数据事实 | - |
-| `alpha` | 攻角 | DECIMAL(10,5) | 否 | 同一工况内建议唯一 | - | - | 同一工况下按攻角查询 | 工程数据事实 | 精度阶段 7 冻结 |
-| `cl` | 升力系数 | DECIMAL(12,6) | 条件可空 | 否 | - | - | 若文件提供则记录 | 工程数据事实 | - |
-| `cd` | 阻力系数 | DECIMAL(12,6) | 条件可空 | 否 | - | - | 若文件提供则记录 | 工程数据事实 | - |
-| `cdp` | 压差阻力系数 | DECIMAL(12,6) | 条件可空 | 否 | - | - | 若文件提供则记录 | 工程数据事实 | - |
-| `cm` | 俯仰力矩系数 | DECIMAL(12,6) | 条件可空 | 否 | - | - | 若文件提供则记录 | 工程数据事实 | - |
-| `import_batch_id` | 导入批次主键 | BIGINT | 否 | 否 | `naca_import_batch.import_batch_id` | - | 所有极线点必须关联导入批次 | 数据血缘 | 清理失败批次不得误删其他成功批次 |
-
-字段 `cl`、`cd`、`cdp`、`cm` 是 NACA 极线数据的初步逻辑字段，最终仍需在阶段 7 依据真实文件样例确认。
-
-## 16. `component_model_airfoil`：型号-翼型关联
-
-| 字段名 | 中文名称 | 推荐类型 | 可空性 | 唯一性 | 引用对象 | 允许值 | 业务规则 | 事实地位 | 备注 |
-|---|---|---:|---|---|---|---|---|---|---|
-| `model_airfoil_id` | 关联主键 | BIGINT | 否 | 主键 | - | - | 系统内部标识 | 主键 | - |
-| `model_id` | 型号主键 | BIGINT | 否 | 组合唯一建议 | `component_model.model_id` | - | 关联气动类部件型号 | 业务关联事实 | 非气动类型号可以无关联 |
-| `airfoil_id` | 翼型主键 | BIGINT | 否 | 组合唯一建议 | `airfoil.airfoil_id` | - | 关联 NACA 翼型 | 工程关联事实 | - |
-| `usage_position` | 使用位置 | VARCHAR(64) | 条件可空 | 组合唯一建议 | - | - | 表示翼型用于哪个气动位置 | 业务说明 | 如主翼、尾翼等，后续按演示数据确定 |
-| `is_primary` | 是否主要翼型 | BOOLEAN | 否 | 否 | - | `true`、`false` | 标记主要参考翼型 | 说明信息 | 一个型号是否只能一个主要翼型，阶段 7 后确认 |
-| `relation_note` | 关联说明 | TEXT | 是 | 否 | - | - | 解释型号与翼型的关联依据 | 说明信息 | 防止把 NACA 数据强行关联所有部件 |
-
-## 17. 跨表一致性检查清单
+## 11. 跨表一致性检查清单
 
 | 检查项 | 涉及表 | 一致性规则 |
 |---|---|---|
@@ -236,14 +161,11 @@
 | 退役事实唯一 | `component`、`retirement_record` | 一个部件最多一条有效退役记录 |
 | 不可修复退役来源 | `maintenance_record`、`retirement_record`、`component` | `completed + irreparable` 工单触发退役时，必须通过 `source_maintenance_id` 直接关联退役记录 |
 | 飞行统计 | `installation_record`、`flight_log` | 仅统计完整落在安装区间内的飞行 |
-| NACA 关联范围 | `component_model`、`component_model_airfoil`、`airfoil` | 只有适用的气动类型号建立翼型关联 |
 
-## 18. 阶段 3 前需要复核的字段
+## 12. 阶段 3 前需要复核的字段
 
 | 字段或设计 | 复核原因 |
 |---|---|
 | `aircraft.service_status` | 需要确定演示所需的飞机状态范围 |
-| `component_model.category` | 需要确定哪些类别适合关联 NACA |
+| `component_model.category` | 需要确定演示和统计使用的部件类别 |
 | `maintenance_record.maintenance_type` | 需要确定演示和统计使用的维修类型 |
-| NACA 极线点字段 | 必须在阶段 7 查看真实文件样例后冻结 |
-| `naca_import_batch.source_kind` | 需要与后续正式数据、合成数据和性能测试数据隔离方案保持一致 |
