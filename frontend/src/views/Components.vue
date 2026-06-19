@@ -2,136 +2,141 @@
   <div>
     <div class="page-header">
       <h2>部件台账</h2>
-      <p>管理所有航空部件实例 · 入库登记 · 状态跟踪</p>
+      <p>展示航空部件实例 · 支持按编号、型号、状态和批次筛选</p>
+      <div class="snapshot-note">演示业务快照时间：{{ DEFAULT_AS_OF_TIME_LABEL }}</div>
     </div>
 
-    <!-- 入库表单 -->
     <div class="card">
-      <div class="card-header">➕ 新部件入库</div>
-      <div class="form-grid">
-        <div class="form-group">
-          <label>部件编码 *</label>
-          <input v-model="form.component_code" placeholder="如 CMP-ENG-004" />
-        </div>
-        <div class="form-group">
-          <label>部件型号 *</label>
-          <select v-model="form.model_id">
-            <option value="">-- 请选择 --</option>
-            <option v-for="m in refs.models" :key="m.model_id" :value="m.model_id">{{ m.model_code }} - {{ m.model_name }}</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>批次号 *</label>
-          <input v-model="form.batch_no" placeholder="如 B-26A" />
-        </div>
-        <div class="form-group">
-          <label>序列号 *</label>
-          <input v-model="form.serial_no" placeholder="如 SN-010" />
-        </div>
-        <div class="form-group">
-          <label>生产日期 *</label>
-          <input v-model="form.manufacture_date" type="date" />
-        </div>
-        <div class="form-group">
-          <label>备注</label>
-          <input v-model="form.notes" placeholder="选填" />
-        </div>
+      <div class="card-header">新部件入库</div>
+      <div class="disabled-panel">
+        本轮阶段 8.1 只对接只读真实接口。新部件入库属于写操作，阶段 8.3 再接真实事务接口。
       </div>
-      <div class="form-actions">
-        <button class="btn btn-primary" @click="handleCreate">确认入库</button>
-      </div>
-      <div v-if="msg" class="alert alert-success" style="margin-top:14px;margin-bottom:0;">{{ msg }}</div>
-      <div v-if="error" class="alert alert-error" style="margin-top:14px;margin-bottom:0;">{{ error }}</div>
     </div>
 
-    <!-- 搜索 + 列表 -->
     <div class="card">
-      <div class="card-header">📋 部件列表 <span style="font-weight:400;color:var(--gray-400);font-size:12px;">共 {{ rows.length }} 条</span></div>
+      <div class="card-header">
+        部件列表
+        <span class="muted">共 {{ meta.total || 0 }} 条</span>
+      </div>
+
       <div class="toolbar">
-        <input v-model="search" placeholder="搜索部件编码 / 型号..." @input="loadData" />
-        <select v-model="statusFilter" @change="loadData">
+        <input v-model="filters.component_no" placeholder="部件编号 component_no" @keyup.enter="loadComponents(1)" />
+        <input v-model="filters.model_code" placeholder="型号 model_code" @keyup.enter="loadComponents(1)" />
+        <input v-model="filters.batch_no" placeholder="批次 batch_no" @keyup.enter="loadComponents(1)" />
+        <select v-model="filters.current_status" @change="loadComponents(1)">
           <option value="">全部状态</option>
           <option value="available">可用</option>
           <option value="installed">已安装</option>
-          <option value="maintenance">维修中</option>
-          <option value="repaired">已修复</option>
-          <option value="damaged">已损坏</option>
+          <option value="maintenance_pending">待维修</option>
+          <option value="under_maintenance">维修中</option>
           <option value="retired">已退役</option>
         </select>
+        <button class="btn btn-primary" @click="loadComponents(1)">查询</button>
+        <button class="btn btn-outline" @click="resetFilters">清空</button>
       </div>
-      <div class="table-wrap">
+
+      <div v-if="loading" class="state-card">正在加载真实数据库数据...</div>
+      <div v-else-if="error" class="alert alert-error">
+        后端接口连接失败，请确认 FastAPI 已启动。{{ formatError(error) }}
+      </div>
+      <div v-else-if="rows.length === 0" class="empty-state">暂无数据</div>
+      <div v-else class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>部件编码</th>
+              <th>部件编号</th>
               <th>型号</th>
               <th>类别</th>
-              <th>批次号</th>
-              <th>生产日期</th>
+              <th>批次</th>
+              <th>制造日期</th>
+              <th>入库时间</th>
               <th>状态</th>
-              <th>运行时长(h)</th>
               <th>当前飞机</th>
-              <th>安装位置</th>
+              <th>当前位置</th>
+              <th>退役</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="c in rows" :key="c.component_id">
-              <td><strong>{{ c.component_code }}</strong></td>
-              <td>{{ c.model_code }}</td>
-              <td>{{ c.category_name }}</td>
-              <td>{{ c.batch_no }}</td>
-              <td>{{ c.manufacture_date }}</td>
-              <td><span :class="'badge badge-' + c.current_status">{{ statusMap[c.current_status] || c.current_status }}</span></td>
-              <td>{{ c.total_runtime_hours }}</td>
-              <td>{{ c.aircraft_code || '-' }}</td>
-              <td>{{ c.position_code || '-' }}</td>
-            </tr>
-            <tr v-if="rows.length === 0">
-              <td colspan="9" style="text-align:center;color:var(--gray-400);padding:40px;">暂无数据</td>
+            <tr v-for="component in rows" :key="component.component_no">
+              <td>
+                <router-link :to="{ path: '/lifecycle', query: { component_no: component.component_no } }">
+                  <strong>{{ component.component_no }}</strong>
+                </router-link>
+              </td>
+              <td>{{ component.model_code }}<br><span class="muted">{{ component.model_name }}</span></td>
+              <td>{{ component.category }}</td>
+              <td>{{ component.batch_no }}</td>
+              <td>{{ component.manufacture_date || '-' }}</td>
+              <td>{{ formatDateTime(component.inbound_at) }}</td>
+              <td><span :class="`badge ${statusClass(component.current_status)}`">{{ formatStatus(component.current_status) }}</span></td>
+              <td>{{ component.current_aircraft_no || '-' }}</td>
+              <td>{{ component.current_position_code || '-' }}</td>
+              <td>{{ component.is_retired ? '是' : '否' }}</td>
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div class="pagination-bar">
+        <button class="btn btn-outline btn-sm" :disabled="page <= 1 || loading" @click="loadComponents(page - 1)">上一页</button>
+        <span>第 {{ page }} 页 / 共 {{ totalPages }} 页，每页 {{ pageSize }} 条</span>
+        <button class="btn btn-outline btn-sm" :disabled="page >= totalPages || loading" @click="loadComponents(page + 1)">下一页</button>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
-import { fetchComponents, fetchReferenceData, performAction, statusMap } from '../api/mock.js'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { DEFAULT_AS_OF_TIME_LABEL } from '../api/config'
+import { listComponents } from '../api/modules/components'
+import { formatDateTime, formatError, formatStatus, statusClass } from '../utils/format'
 
 const rows = ref([])
-const refs = ref({ models: [] })
-const search = ref('')
-const statusFilter = ref('')
-const msg = ref('')
-const error = ref('')
-const form = ref({ component_code: '', model_id: '', batch_no: '', serial_no: '', manufacture_date: '', notes: '' })
-
-onMounted(async () => {
-  const [data, r] = await Promise.all([fetchComponents(), fetchReferenceData()])
-  rows.value = data
-  refs.value = r
+const meta = ref({ page: 1, page_size: 20, total: 0 })
+const loading = ref(false)
+const error = ref(null)
+const pageSize = 20
+const filters = reactive({
+  component_no: '',
+  model_code: '',
+  current_status: '',
+  batch_no: '',
 })
 
-async function loadData() {
-  rows.value = await fetchComponents(search.value, statusFilter.value)
+const page = computed(() => meta.value.page || 1)
+const totalPages = computed(() => Math.max(1, Math.ceil((meta.value.total || 0) / pageSize)))
+
+onMounted(() => loadComponents(1))
+
+async function loadComponents(nextPage = 1) {
+  loading.value = true
+  error.value = null
+  try {
+    const result = await listComponents({
+      page: nextPage,
+      page_size: pageSize,
+      component_no: filters.component_no.trim(),
+      model_code: filters.model_code.trim(),
+      current_status: filters.current_status,
+      batch_no: filters.batch_no.trim(),
+    })
+    rows.value = result.data || []
+    meta.value = result.meta || { page: nextPage, page_size: pageSize, total: rows.value.length }
+  } catch (err) {
+    error.value = err
+    rows.value = []
+    meta.value = { page: nextPage, page_size: pageSize, total: 0 }
+  } finally {
+    loading.value = false
+  }
 }
 
-async function handleCreate() {
-  msg.value = ''; error.value = ''
-  const f = form.value
-  if (!f.component_code || !f.model_id || !f.batch_no || !f.serial_no || !f.manufacture_date) {
-    error.value = '请填写所有必填项'
-    return
-  }
-  const result = await performAction('部件入库', f)
-  if (result.success) {
-    msg.value = result.msg
-    form.value = { component_code: '', model_id: '', batch_no: '', serial_no: '', manufacture_date: '', notes: '' }
-    await loadData()
-  } else {
-    error.value = result.error
-  }
+function resetFilters() {
+  filters.component_no = ''
+  filters.model_code = ''
+  filters.current_status = ''
+  filters.batch_no = ''
+  loadComponents(1)
 }
 </script>

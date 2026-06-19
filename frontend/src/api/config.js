@@ -1,0 +1,5 @@
+export const API_BASE_URL = 'http://127.0.0.1:8000'
+export const DEFAULT_AS_OF_TIME = '2026-08-01T00:00:00'
+export const DEFAULT_AS_OF_TIME_LABEL = '2026-08-01 00:00:00'
+export const DEFAULT_DEMO_COMPONENT_NO = 'DEMO-C-HYD-001'
+export const DEFAULT_DEMO_AIRCRAFT_NO = 'DEMO-AC-01'
