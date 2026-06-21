@@ -1,4 +1,4 @@
-import { get } from '../client'
+import { get, post } from '../client'
 import { DEFAULT_AS_OF_TIME } from '../config'
 
 export function listMaintenanceOrders(params = {}) {
@@ -10,4 +10,16 @@ export function getBacklog(params = {}) {
     as_of_time: DEFAULT_AS_OF_TIME,
     ...params,
   })
+}
+
+export function createMaintenanceOrder(payload) {
+  return post('/api/v1/operations/maintenance/create', payload)
+}
+
+export function startMaintenance(payload) {
+  return post('/api/v1/operations/maintenance/start', payload)
+}
+
+export function completeMaintenance(payload) {
+  return post('/api/v1/operations/maintenance/complete', payload)
 }

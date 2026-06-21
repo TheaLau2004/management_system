@@ -1,8 +1,12 @@
-import { get } from '../client'
+import { get, post } from '../client'
 import { DEFAULT_AS_OF_TIME } from '../config'
 
 export function listComponents(params = {}) {
   return get('/api/v1/components', params)
+}
+
+export function createComponent(payload) {
+  return post('/api/v1/components', payload)
 }
 
 export function getComponent(componentNo) {

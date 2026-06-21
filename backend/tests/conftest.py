@@ -125,6 +125,20 @@ def apitest_seed(db_engine) -> None:
                 """
             )
         )
+        conn.execute(
+            text(
+                """
+                INSERT IGNORE INTO component_model (
+                  model_code, model_name, category, design_life_hours,
+                  maintenance_interval_hours, description
+                )
+                VALUES (
+                  'APITEST-MODEL-OTHER', 'API Test Other Model', 'mechanical',
+                  1200, 120, 'API test model used for replacement mismatch checks'
+                )
+                """
+            )
+        )
         component_numbers = [
             "APITEST-WRITE-INSTALL",
             "APITEST-WRITE-REPLACE-OLD",
@@ -137,6 +151,10 @@ def apitest_seed(db_engine) -> None:
             "APITEST-CONFLICT-POS-A",
             "APITEST-CONFLICT-POS-B",
             "APITEST-CONFLICT-RETIRED",
+            "APITEST-REPLACE-MISMATCH-OLD",
+            "APITEST-RETIRE-INSTALLED",
+            "APITEST-RETIRE-REPEATED",
+            "APITEST-RETIRE-UNDER-MAINT",
         ]
         for component_no in component_numbers:
             conn.execute(
@@ -153,3 +171,16 @@ def apitest_seed(db_engine) -> None:
                 ),
                 {"component_no": component_no},
             )
+        conn.execute(
+            text(
+                """
+                INSERT IGNORE INTO component (
+                  component_no, model_id, batch_no, manufacture_date, inbound_at, current_status
+                )
+                SELECT 'APITEST-REPLACE-MISMATCH-NEW', model_id, 'APITEST-BATCH',
+                       '2026-01-01', '2026-01-02 00:00:00', 'available'
+                FROM component_model
+                WHERE model_code = 'APITEST-MODEL-OTHER'
+                """
+            )
+        )

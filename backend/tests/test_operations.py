@@ -31,6 +31,18 @@ def _remove(client, component_no: str, removed_at: str, next_status: str = "main
     )
 
 
+def _retire(client, component_no: str, retired_at: str, reason: str = "API test normal retirement"):
+    return client.post(
+        "/api/v1/operations/retire",
+        json={
+            "component_no": component_no,
+            "retired_at": retired_at,
+            "reason": reason,
+            "operator_no": "APITEST-OP",
+        },
+    )
+
+
 def test_write_operations_use_stored_procedures_without_touching_qtest(client, apitest_seed):
     op = "APITEST-OP"
 
@@ -272,3 +284,291 @@ def test_business_conflicts_return_409(client, apitest_seed):
     reinstall = _install(client, "APITEST-CONFLICT-RETIRED", "APITEST-CONFLICT-POS-RETIRED", "2026-04-04T08:00:00")
     assert reinstall.status_code == 409
     assert reinstall.json()["error_code"] == "DATABASE_BUSINESS_CONFLICT"
+
+
+def test_replace_rejects_different_model_component(client, apitest_seed, db_engine):
+    old_component_no = "APITEST-REPLACE-MISMATCH-OLD"
+    new_component_no = "APITEST-REPLACE-MISMATCH-NEW"
+    position_code = "APITEST-REPLACE-MISMATCH-POS"
+
+    install = _install(client, old_component_no, position_code, "2026-05-01T08:00:00")
+    assert install.status_code == 200
+
+    with db_engine.connect() as conn:
+        before = conn.execute(
+            text(
+                """
+                SELECT old_c.current_status AS old_status,
+                       new_c.current_status AS new_status,
+                       old_c.model_id AS old_model_id,
+                       new_c.model_id AS new_model_id,
+                       ir.installation_id AS old_installation_id,
+                       ir.aircraft_id,
+                       ir.position_code,
+                       ir.installed_at,
+                       ir.removed_at,
+                       (
+                         SELECT COUNT(*)
+                         FROM installation_record new_ir
+                         WHERE new_ir.component_id = new_c.component_id
+                       ) AS new_installation_count,
+                       (
+                         SELECT COUNT(*)
+                         FROM installation_record occupied_ir
+                         WHERE occupied_ir.aircraft_id = ir.aircraft_id
+                           AND occupied_ir.position_code = ir.position_code
+                           AND occupied_ir.removed_at IS NULL
+                       ) AS active_position_occupant_count
+                FROM component old_c
+                JOIN component new_c ON new_c.component_no = :new_component_no
+                JOIN installation_record ir
+                  ON ir.component_id = old_c.component_id
+                 AND ir.removed_at IS NULL
+                WHERE old_c.component_no = :old_component_no
+                """
+            ),
+            {
+                "old_component_no": old_component_no,
+                "new_component_no": new_component_no,
+            },
+        ).mappings().one()
+
+    assert before["old_model_id"] != before["new_model_id"]
+    assert before["old_status"] == "installed"
+    assert before["new_status"] == "available"
+
+    replace = client.post(
+        "/api/v1/operations/replace",
+        json={
+            "old_component_no": old_component_no,
+            "new_component_no": new_component_no,
+            "replaced_at": "2026-05-02T08:00:00",
+            "remove_reason": "API test different-model replacement rejection",
+            "removed_by": "APITEST-OP",
+            "old_next_status": "maintenance_pending",
+            "new_install_reason": "This different-model installation must not be created",
+            "new_installed_by": "APITEST-OP",
+        },
+    )
+
+    assert replace.status_code == 409
+    assert replace.json()["success"] is False
+    assert replace.json()["error_code"] == "DATABASE_BUSINESS_CONFLICT"
+
+    with db_engine.connect() as conn:
+        after = conn.execute(
+            text(
+                """
+                SELECT old_c.current_status AS old_status,
+                       new_c.current_status AS new_status,
+                       ir.installation_id AS old_installation_id,
+                       ir.aircraft_id,
+                       ir.position_code,
+                       ir.installed_at,
+                       ir.removed_at,
+                       (
+                         SELECT COUNT(*)
+                         FROM installation_record new_ir
+                         WHERE new_ir.component_id = new_c.component_id
+                       ) AS new_installation_count,
+                       (
+                         SELECT COUNT(*)
+                         FROM installation_record occupied_ir
+                         WHERE occupied_ir.aircraft_id = ir.aircraft_id
+                           AND occupied_ir.position_code = ir.position_code
+                           AND occupied_ir.removed_at IS NULL
+                       ) AS active_position_occupant_count
+                FROM component old_c
+                JOIN component new_c ON new_c.component_no = :new_component_no
+                JOIN installation_record ir
+                  ON ir.component_id = old_c.component_id
+                 AND ir.installation_id = :old_installation_id
+                WHERE old_c.component_no = :old_component_no
+                """
+            ),
+            {
+                "old_component_no": old_component_no,
+                "new_component_no": new_component_no,
+                "old_installation_id": before["old_installation_id"],
+            },
+        ).mappings().one()
+
+    assert after["old_status"] == before["old_status"] == "installed"
+    assert after["new_status"] == before["new_status"] == "available"
+    assert after["old_installation_id"] == before["old_installation_id"]
+    assert after["aircraft_id"] == before["aircraft_id"]
+    assert after["position_code"] == before["position_code"] == position_code
+    assert after["installed_at"] == before["installed_at"]
+    assert after["removed_at"] is None
+    assert after["new_installation_count"] == before["new_installation_count"] == 0
+    assert after["active_position_occupant_count"] == before["active_position_occupant_count"] == 1
+
+
+def test_retire_rejects_installed_component_without_side_effects(client, apitest_seed, db_engine):
+    component_no = "APITEST-RETIRE-INSTALLED"
+    position_code = "APITEST-RETIRE-INSTALLED-POS"
+    assert _install(client, component_no, position_code, "2026-06-01T08:00:00").status_code == 200
+
+    with db_engine.connect() as conn:
+        before = conn.execute(
+            text(
+                """
+                SELECT c.current_status, ir.installation_id, a.aircraft_no,
+                       ir.position_code, ir.removed_at,
+                       (SELECT COUNT(*) FROM retirement_record rr
+                        WHERE rr.component_id = c.component_id) AS retirement_count
+                FROM component c
+                JOIN installation_record ir
+                  ON ir.component_id = c.component_id AND ir.removed_at IS NULL
+                JOIN aircraft a ON a.aircraft_id = ir.aircraft_id
+                WHERE c.component_no = :component_no
+                """
+            ),
+            {"component_no": component_no},
+        ).mappings().one()
+
+    response = _retire(client, component_no, "2026-06-02T08:00:00")
+    assert response.status_code == 409
+    assert response.json()["success"] is False
+    assert response.json()["error_code"] == "DATABASE_BUSINESS_CONFLICT"
+
+    with db_engine.connect() as conn:
+        after = conn.execute(
+            text(
+                """
+                SELECT c.current_status, ir.installation_id, a.aircraft_no,
+                       ir.position_code, ir.removed_at,
+                       (SELECT COUNT(*) FROM retirement_record rr
+                        WHERE rr.component_id = c.component_id) AS retirement_count
+                FROM component c
+                JOIN installation_record ir
+                  ON ir.component_id = c.component_id AND ir.removed_at IS NULL
+                JOIN aircraft a ON a.aircraft_id = ir.aircraft_id
+                WHERE c.component_no = :component_no
+                """
+            ),
+            {"component_no": component_no},
+        ).mappings().one()
+
+    assert dict(after) == dict(before)
+    assert after["current_status"] == "installed"
+    assert after["aircraft_no"] == "APITEST-AC"
+    assert after["position_code"] == position_code
+    assert after["removed_at"] is None
+    assert after["retirement_count"] == 0
+
+
+def test_retire_rejects_repeated_retirement_without_side_effects(client, apitest_seed, db_engine):
+    component_no = "APITEST-RETIRE-REPEATED"
+    first = _retire(client, component_no, "2026-06-03T08:00:00", "API test first retirement")
+    assert first.status_code == 200
+
+    with db_engine.connect() as conn:
+        before = conn.execute(
+            text(
+                """
+                SELECT c.current_status,
+                       COUNT(rr.retirement_id) AS retirement_count,
+                       MAX(rr.retirement_id) AS retirement_id
+                FROM component c
+                LEFT JOIN retirement_record rr ON rr.component_id = c.component_id
+                WHERE c.component_no = :component_no
+                GROUP BY c.component_id, c.current_status
+                """
+            ),
+            {"component_no": component_no},
+        ).mappings().one()
+
+    response = _retire(client, component_no, "2026-06-04T08:00:00", "API test repeated retirement")
+    assert response.status_code == 409
+    assert response.json()["success"] is False
+    assert response.json()["error_code"] == "DATABASE_BUSINESS_CONFLICT"
+
+    with db_engine.connect() as conn:
+        after = conn.execute(
+            text(
+                """
+                SELECT c.current_status,
+                       COUNT(rr.retirement_id) AS retirement_count,
+                       MAX(rr.retirement_id) AS retirement_id
+                FROM component c
+                LEFT JOIN retirement_record rr ON rr.component_id = c.component_id
+                WHERE c.component_no = :component_no
+                GROUP BY c.component_id, c.current_status
+                """
+            ),
+            {"component_no": component_no},
+        ).mappings().one()
+
+    assert dict(after) == dict(before)
+    assert after["current_status"] == "retired"
+    assert after["retirement_count"] == 1
+
+
+def test_retire_rejects_under_maintenance_component_without_side_effects(client, apitest_seed, db_engine):
+    component_no = "APITEST-RETIRE-UNDER-MAINT"
+    assert _install(client, component_no, "APITEST-RETIRE-MAINT-POS", "2026-06-05T08:00:00").status_code == 200
+    assert _remove(client, component_no, "2026-06-06T08:00:00").status_code == 200
+    create = client.post(
+        "/api/v1/operations/maintenance/create",
+        json={
+            "component_no": component_no,
+            "maintenance_type": "corrective",
+            "fault_description": "API test retirement conflict during maintenance",
+            "created_at": "2026-06-06T09:00:00",
+            "sent_at": "2026-06-06T10:00:00",
+            "responsible_operator_no": "APITEST-OP",
+        },
+    )
+    assert create.status_code == 200
+    start = client.post(
+        "/api/v1/operations/maintenance/start",
+        json={
+            "component_no": component_no,
+            "started_at": "2026-06-06T11:00:00",
+            "operator_no": "APITEST-OP",
+        },
+    )
+    assert start.status_code == 200
+
+    with db_engine.connect() as conn:
+        before = conn.execute(
+            text(
+                """
+                SELECT c.current_status, mr.maintenance_id, mr.status AS maintenance_status,
+                       (SELECT COUNT(*) FROM retirement_record rr
+                        WHERE rr.component_id = c.component_id) AS retirement_count
+                FROM component c
+                JOIN maintenance_record mr
+                  ON mr.component_id = c.component_id AND mr.status = 'in_progress'
+                WHERE c.component_no = :component_no
+                """
+            ),
+            {"component_no": component_no},
+        ).mappings().one()
+
+    response = _retire(client, component_no, "2026-06-07T08:00:00")
+    assert response.status_code == 409
+    assert response.json()["success"] is False
+    assert response.json()["error_code"] == "DATABASE_BUSINESS_CONFLICT"
+
+    with db_engine.connect() as conn:
+        after = conn.execute(
+            text(
+                """
+                SELECT c.current_status, mr.maintenance_id, mr.status AS maintenance_status,
+                       (SELECT COUNT(*) FROM retirement_record rr
+                        WHERE rr.component_id = c.component_id) AS retirement_count
+                FROM component c
+                JOIN maintenance_record mr
+                  ON mr.component_id = c.component_id AND mr.status = 'in_progress'
+                WHERE c.component_no = :component_no
+                """
+            ),
+            {"component_no": component_no},
+        ).mappings().one()
+
+    assert dict(after) == dict(before)
+    assert after["current_status"] == "under_maintenance"
+    assert after["maintenance_status"] == "in_progress"
+    assert after["retirement_count"] == 0

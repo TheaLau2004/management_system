@@ -6,12 +6,22 @@ from fastapi import APIRouter, Query
 
 from app.core.config import resolve_as_of_time
 from app.core.exceptions import ok
+from app.repositories import component_repository as component_repo
 from app.repositories import read_repository as repo
+from app.schemas.components import ComponentCreateRequest
 from app.schemas.common import ComponentStatus
 from app.schemas.responses import ComponentDetailResponse, ComponentLifecycleResponse, ComponentListResponse
 
 
 router = APIRouter()
+
+
+@router.post("", response_model=ComponentDetailResponse)
+def create_component(payload: ComponentCreateRequest) -> dict:
+    return ok(
+        component_repo.create_component(**payload.model_dump()),
+        message="Component created successfully",
+    )
 
 
 @router.get("", response_model=ComponentListResponse)

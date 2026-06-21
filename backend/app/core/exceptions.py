@@ -34,6 +34,11 @@ class NotFoundError(ApiError):
         super().__init__(message, error_code, status.HTTP_404_NOT_FOUND)
 
 
+class ConflictError(ApiError):
+    def __init__(self, message: str, error_code: str = "DATABASE_BUSINESS_CONFLICT") -> None:
+        super().__init__(message, error_code, status.HTTP_409_CONFLICT)
+
+
 def _json_ready(value: Any) -> Any:
     if isinstance(value, list):
         return [_json_ready(item) for item in value]
@@ -80,6 +85,11 @@ def _db_message(exc: BaseException) -> str:
 
 
 KNOWN_BUSINESS_MESSAGES: tuple[tuple[str, str, str, int], ...] = (
+    ("replacement requires same component model", "Database business rule rejected the operation", "DATABASE_BUSINESS_CONFLICT", status.HTTP_409_CONFLICT),
+    ("normal retirement requires available or maintenance_pending component", "Database business rule rejected the operation", "DATABASE_BUSINESS_CONFLICT", status.HTTP_409_CONFLICT),
+    ("active installation must be removed before retirement", "Database business rule rejected the operation", "DATABASE_BUSINESS_CONFLICT", status.HTTP_409_CONFLICT),
+    ("retirement record already exists", "Database business rule rejected the operation", "DATABASE_BUSINESS_CONFLICT", status.HTTP_409_CONFLICT),
+    ("in_progress maintenance must complete as irreparable before retirement", "Database business rule rejected the operation", "DATABASE_BUSINESS_CONFLICT", status.HTTP_409_CONFLICT),
     ("not found", "Requested database resource was not found", "RESOURCE_NOT_FOUND", status.HTTP_404_NOT_FOUND),
     ("already exists", "Database business rule rejected the operation", "DATABASE_BUSINESS_CONFLICT", status.HTTP_409_CONFLICT),
     ("already occupied", "Database business rule rejected the operation", "DATABASE_BUSINESS_CONFLICT", status.HTTP_409_CONFLICT),

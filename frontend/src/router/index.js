@@ -18,7 +18,7 @@ const routes = [
   { path: '/aircraft-assembly', name: 'AircraftAssembly', component: AircraftAssembly, meta: { title: '飞机装配清单' } },
   { path: '/maintenance', name: 'Maintenance', component: Maintenance, meta: { title: '维修管理' } },
   { path: '/analytics', name: 'Analytics', component: Analytics, meta: { title: '综合统计分析' } },
-  { path: '/operations', name: 'Operations', component: Operations, meta: { title: '安装操作' } },
+  { path: '/operations', name: 'Operations', component: Operations, meta: { title: '部件操作' } },
   { path: '/flights', name: 'Flights', component: Flights, meta: { title: '飞行日志' } },
   { path: '/retirements', name: 'Retirements', component: Retirements, meta: { title: '部件退役' } },
   { path: '/illegal-demo', name: 'IllegalDemo', component: IllegalDemo, meta: { title: '非法操作拦截演示' } },

@@ -24,7 +24,7 @@
         <span class="nav-icon">▥</span> 综合统计
       </router-link>
       <router-link to="/operations" class="nav-item" active-class="router-link-active">
-        <span class="nav-icon">🔧</span> 安装操作
+        <span class="nav-icon">🔧</span> 部件操作
       </router-link>
       <router-link to="/flights" class="nav-item" active-class="router-link-active">
         <span class="nav-icon">✈️</span> 飞行日志

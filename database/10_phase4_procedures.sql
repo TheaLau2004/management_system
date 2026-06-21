@@ -293,6 +293,8 @@ BEGIN
   DECLARE v_second_component_id BIGINT UNSIGNED;
   DECLARE v_old_status VARCHAR(32);
   DECLARE v_new_status VARCHAR(32);
+  DECLARE v_old_model_id BIGINT UNSIGNED;
+  DECLARE v_new_model_id BIGINT UNSIGNED;
   DECLARE v_new_inbound_at DATETIME;
   DECLARE v_dummy BIGINT UNSIGNED;
 
@@ -356,13 +358,13 @@ BEGIN
   WHERE component_id = v_second_component_id
   FOR UPDATE;
 
-  SELECT c.current_status
-  INTO v_old_status
+  SELECT c.current_status, c.model_id
+  INTO v_old_status, v_old_model_id
   FROM component AS c
   WHERE c.component_id = v_old_component_id;
 
-  SELECT c.current_status, c.inbound_at
-  INTO v_new_status, v_new_inbound_at
+  SELECT c.current_status, c.inbound_at, c.model_id
+  INTO v_new_status, v_new_inbound_at, v_new_model_id
   FROM component AS c
   WHERE c.component_id = p_new_component_id;
 
@@ -379,6 +381,10 @@ BEGIN
 
   IF v_new_status <> 'available' THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'new component state changed concurrently or is not available';
+  END IF;
+
+  IF v_old_model_id <> v_new_model_id THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'replacement requires same component model';
   END IF;
 
   IF EXISTS (SELECT 1 FROM retirement_record WHERE component_id = p_new_component_id) THEN
