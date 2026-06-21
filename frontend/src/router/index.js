@@ -4,9 +4,7 @@ import Components from '../views/Components.vue'
 import Operations from '../views/Operations.vue'
 import Maintenance from '../views/Maintenance.vue'
 import Flights from '../views/Flights.vue'
-import Retirements from '../views/Retirements.vue'
 import Lifecycle from '../views/Lifecycle.vue'
-import IllegalDemo from '../views/IllegalDemo.vue'
 import AircraftAssembly from '../views/AircraftAssembly.vue'
 import Analytics from '../views/Analytics.vue'
 
@@ -20,8 +18,6 @@ const routes = [
   { path: '/analytics', name: 'Analytics', component: Analytics, meta: { title: '综合统计分析' } },
   { path: '/operations', name: 'Operations', component: Operations, meta: { title: '部件操作' } },
   { path: '/flights', name: 'Flights', component: Flights, meta: { title: '飞行日志' } },
-  { path: '/retirements', name: 'Retirements', component: Retirements, meta: { title: '部件退役' } },
-  { path: '/illegal-demo', name: 'IllegalDemo', component: IllegalDemo, meta: { title: '非法操作拦截演示' } },
 ]
 
 const router = createRouter({

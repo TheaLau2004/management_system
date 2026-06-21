@@ -117,6 +117,14 @@ def apitest_seed(db_engine) -> None:
         conn.execute(
             text(
                 """
+                INSERT IGNORE INTO aircraft (aircraft_no, aircraft_model, service_status)
+                VALUES ('APITEST-AC-RETIRED', 'API Test Retired Aircraft', 'retired')
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
                 INSERT IGNORE INTO component_model (
                   model_code, model_name, category, design_life_hours,
                   maintenance_interval_hours, description
@@ -155,6 +163,7 @@ def apitest_seed(db_engine) -> None:
             "APITEST-RETIRE-INSTALLED",
             "APITEST-RETIRE-REPEATED",
             "APITEST-RETIRE-UNDER-MAINT",
+            "APITEST-FLIGHT-COMPONENT",
         ]
         for component_no in component_numbers:
             conn.execute(

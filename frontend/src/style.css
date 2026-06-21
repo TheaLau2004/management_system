@@ -645,44 +645,6 @@ tbody tr:hover { background: #f0fdfa; }
   height: 360px;
 }
 
-/* ========== 演示区 ========== */
-.demo-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 20px;
-}
-
-.demo-card {
-  background: var(--white);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 28px 24px;
-  text-align: center;
-  border: 1px solid var(--gray-100);
-  transition: transform var(--transition);
-}
-
-.demo-card:hover { transform: translateY(-2px); }
-
-.demo-card h3 { font-size: 15px; margin-bottom: 6px; color: var(--gray-900); }
-.demo-card p  { font-size: 13px; color: var(--gray-500); margin-bottom: 18px; line-height: 1.5; }
-
-.demo-result {
-  margin-top: 16px;
-  padding: 14px 16px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  text-align: left;
-  line-height: 1.5;
-}
-
-.demo-result.error {
-  background: var(--danger-bg);
-  color: var(--danger);
-  border: 1px solid #fecaca;
-}
-
 /* ========== 安装操作真实演示 ========== */
 .operation-warning {
   margin-bottom: 20px;
@@ -917,6 +879,30 @@ tbody tr:hover { background: #f0fdfa; }
 .operation-risk-neutral {
   border-left-color: var(--gray-400);
   background: var(--gray-100);
+}
+
+.operation-impact-list {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--gray-200);
+  background: var(--white);
+  font-size: 12px;
+}
+
+.operation-impact-list strong {
+  margin-bottom: 2px;
+  color: var(--gray-700);
+}
+
+.operation-impact-list span {
+  overflow-wrap: anywhere;
+  color: var(--gray-600);
+}
+
+.operation-result-impact {
+  margin-top: 14px;
 }
 
 .preview-disclaimer,

@@ -1,0 +1,501 @@
+\documentclass[12pt,aspectratio=169]{beamer}
+
+\usetheme[progressbar=frametitle,numbering=fraction]{metropolis}
+\usepackage[fontset=windows]{ctex}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{xspace}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+
+% Use XeLaTeX to compile. The Windows CJK fontset matches the current machine.
+\usefonttheme{professionalfonts}
+\setsansfont[BoldFont={Fira Sans SemiBold}]{Fira Sans Book}
+
+\definecolor{DarkGrey}{HTML}{353535}
+\definecolor{ECNURed}{RGB}{164,31,53}
+\definecolor{ECNUBrown}{RGB}{134,117,77}
+\definecolor{SuccessGreen}{RGB}{39,110,74}
+\definecolor{SoftGrey}{HTML}{F2F2F2}
+
+\setbeamercolor{normal text}{fg=DarkGrey}
+\setbeamercolor{alerted text}{fg=ECNURed}
+\setbeamercolor{example text}{fg=ECNUBrown}
+\setbeamercolor{progress bar}{fg=ECNURed,bg=gray!25}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{frame numbering}{\insertframenumber/11}
+\metroset{sectionpage=none}
+
+\newcommand{\customdate}{2026/06/22}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\done}[1]{\textcolor{SuccessGreen}{\textbf{#1}}}
+\newcommand{\pending}[1]{\textcolor{gray}{#1}}
+\newcommand{\sourceNote}[1]{\vfill\scriptsize\textcolor{gray}{依据：#1}}
+
+% Image helper: show the real image when it exists; otherwise show a gray placeholder.
+% Usage: \smartimage{figures/example.png}{0.42\textheight}{placeholder text}
+\newcommand{\smartimage}[3]{%
+  \IfFileExists{#1}{%
+    \includegraphics[width=\linewidth,height=#2,keepaspectratio]{#1}%
+  }{%
+    \begin{tikzpicture}
+      \node[
+        draw=gray!55,
+        fill=SoftGrey,
+        minimum width=0.93\linewidth,
+        minimum height=#2,
+        text width=0.82\linewidth,
+        align=center
+      ] {\textcolor{gray}{#3}};
+    \end{tikzpicture}%
+  }%
+}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+\addtobeamertemplate{title page}{
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south east] at ([xshift=-0.5cm,yshift=0.5cm]current page.south east) {
+      \small \customdate
+    };
+  \end{tikzpicture}
+}{}
+
+\title{航空部件生命周期与维修管理系统}
+\subtitle{数据库实践项目一：设计、实现与验证}
+\author{小组成员：刘新莹 \quad 韩卓尔}
+\date{}
+\titlegraphic{%
+  \hfill
+  \IfFileExists{ECNUlogo.png}{%
+    \includegraphics[height=1.5cm]{ECNUlogo.png}%
+  }{}%
+}
+
+\begin{document}
+
+\maketitle
+
+% The course gives each group five minutes. Keep the main deck concise and use
+% the appendix only when teachers ask follow-up questions.
+
+\section{项目概览}
+
+\begin{frame}{项目目标与评分项对齐}
+  \scriptsize
+  \begin{tabularx}{\textwidth}{C{2.4cm} C{1.15cm} Y Y}
+    \toprule
+    \textbf{评分项} & \textbf{分值} & \textbf{我们的实现} & \textbf{答辩证据} \\
+    \midrule
+    数据模式设计 & 20 & 型号/实例分离，九表保存当前状态和历史事件 & ER 图、逻辑模式 \\
+    完整性约束 & 20 & 主外键、唯一/检查约束、17 个触发器 & 非法 SQL 被数据库拒绝 \\
+    增删改正确性 & 20 & 入库、安装、拆卸、更换、维修、退役、飞行 & Web 端真实写入 \\
+    事务设计 & 15 & 多表操作统一提交或回滚 & 成功/失败对比 \\
+    查询与分析 & 15 & Q01--Q10 追溯与统计 & 生命周期、分析页面 \\
+    AI 审计 & 10 & 记录错误、审查、修正与验证 & 独立审计日志 \\
+    \bottomrule
+  \end{tabularx}
+  \sourceNote{《项目1--航空部件生命周期与维修管理系统》第十四、十五节。}
+\end{frame}
+
+\begin{frame}{系统架构：数据库是业务裁决核心}
+  \centering
+  \begin{tikzpicture}[
+    scale=0.90,
+    every node/.style={transform shape},
+    node distance=0.55cm and 0.85cm,
+    box/.style={draw=gray!60,fill=white,minimum width=3.0cm,minimum height=0.9cm,align=center},
+    db/.style={cylinder,shape border rotate=90,aspect=0.28,draw=ECNURed,fill=ECNURed!8,minimum width=3.2cm,minimum height=1.2cm,align=center},
+    arr/.style={-{Latex[length=2mm]},thick,draw=gray!70}
+  ]
+    \node[box] (vue) {Vue 3 + Vite\\页面与交互};
+    \node[box,right=of vue] (api) {FastAPI\\校验、路由、统一 JSON};
+    \node[db,right=of api] (mysql) {MySQL 8.0.45\\约束、触发器、事务、查询};
+    \draw[arr] (vue) -- node[above,font=\scriptsize]{HTTP / JSON} (api);
+    \draw[arr] (api) -- node[above,font=\scriptsize]{参数绑定 / CALL} (mysql);
+    \draw[arr,bend left=18] (mysql) to node[below,font=\scriptsize]{结果或业务冲突} (api);
+  \end{tikzpicture}
+
+  \vspace{0.4em}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.49\textwidth}
+      \textbf{数据库层负责}
+      \begin{itemize}
+        \item 生命周期历史不可覆盖
+        \item 状态迁移和时间区间合法性
+        \item 多表事务的原子提交与回滚
+      \end{itemize}
+    \column{0.49\textwidth}
+      \textbf{应用层负责}
+      \begin{itemize}
+        \item 请求参数和响应结构
+        \item 友好呈现 409 业务冲突
+        \item 操作前预览与操作后证据
+      \end{itemize}
+  \end{columns}
+\end{frame}
+
+\section{数据库设计}
+
+\begin{frame}{概念设计：九张核心表围绕生命周期组织}
+  \centering
+  % Export docs/er-diagram.puml to figures/er-diagram.pdf before the defense.
+  \smartimage{figures/er-diagram.pdf}{0.54\textheight}{%
+    ER 图待插入。\\[3pt]
+    请将 \code{docs/er-diagram.puml} 导出为\\
+    \code{figures/er-diagram.pdf}（或在此处修改文件名）。}
+
+  \vspace{0.3em}
+  \scriptsize
+  \code{aircraft}、\code{component_model}、\code{component}、
+  \code{installation_record}、\code{maintenance_record}、
+  \code{maintenance_release_record}、\code{flight_log}、
+  \code{retirement_record}、\code{operator_user}
+\end{frame}
+
+\begin{frame}{数据库层硬规则：绕过 API 仍然有效}
+  \scriptsize
+  \begin{tabularx}{\textwidth}{C{2.5cm} Y Y}
+    \toprule
+    \textbf{规则类别} & \textbf{数据库不变量} & \textbf{拒绝示例} \\
+    \midrule
+    安装唯一性 & 部件最多一条当前安装；飞机位置不能重复占用 & 已安装部件再次安装 \\
+    历史区间 & 部件、飞机位置的历史区间不得重叠 & 回填重叠安装时间 \\
+    时间合理性 & 结束时间必须严格晚于开始时间 & 零时长飞行/维修 \\
+    维修一致性 & 最多一张活动工单；流程状态与结果分离 & installed 直接开工 \\
+    退役终态 & 退役后不得再安装或产生非法活动 & retired 再次安装 \\
+    更换规则 & 新旧部件同型号；关闭旧历史并新增记录 & 跨型号更换 \\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{0.6em}
+  \done{落地方式：}主外键、唯一/检查约束、17 个触发器、11 个核心业务过程（另有 2 个辅助过程）。
+\end{frame}
+
+\begin{frame}{事务设计：多表变化要么全部成功，要么全部回滚}
+  \scriptsize
+  \begin{tabularx}{\textwidth}{C{2.1cm} Y Y}
+    \toprule
+    \textbf{事务} & \textbf{原子步骤} & \textbf{失败证据} \\
+    \midrule
+    部件更换 & 锁定对象、校验同型号、关闭旧安装、插入新安装、同步状态 & 任一步失败，不留新旧安装中间态 \\
+    普通退役 & 检查安装/活动工单、必要时取消 open 工单、写退役记录、更新状态 & 退役失败时工单取消同步回滚 \\
+    不可修复退役 & 完成维修、记录 irreparable、写退役记录、更新终态 & 不留下“维修完成但未退役”半成品 \\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{0.6em}
+  \textbf{对应过程：}\code{sp_replace_component}、\code{sp_retire_component}、不可修复维修退役过程。\\[2pt]
+  阶段 5 以 TX01--TX08 验证成功路径与故意失败路径；严格 verification 的 26 项异常检查均为 0。
+\end{frame}
+
+\section{查询与实现}
+
+\begin{frame}{查询与分析：不仅“查当前”，还能“查历史”}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.53\textwidth}
+      \footnotesize
+      \begin{itemize}
+        \item \textbf{Q01} 完整生命周期时间线
+        \item \textbf{Q02--Q04} 当前装配、装机时长与飞行使用
+        \item \textbf{Q05--Q07} 维修统计、平均间隔与更换频率
+        \item \textbf{Q08} 维修积压与风险
+        \item \textbf{Q09--Q10} 退役分析与操作员责任统计
+      \end{itemize}
+      \vspace{0.2em}
+      \alert{统计截断：}安装时长、当前装配和寿命比例统一以 \code{as_of_time} 为边界。
+    \column{0.43\textwidth}
+      % Replace with a combined screenshot from Lifecycle and Analytics pages.
+      \smartimage{figures/query-pages.png}{0.45\textheight}{%
+        请放入生命周期追溯与统计分析页面拼图。\\
+        \scriptsize 文件：query-pages.png}
+  \end{columns}
+\end{frame}
+
+\section{验证与反思}
+
+\begin{frame}{验证体系：合法流程、非法拦截、回滚和并发}
+  \footnotesize
+  \begin{columns}[T,onlytextwidth]
+    \column{0.54\textwidth}
+      \begin{itemize}
+        \item \textbf{结构与规则：}阶段 3--4 独立测试库重建，合法/非法 SQL 分组验证
+        \item \textbf{并发：}C01--C04 双连接观察锁等待、提交后复验和残留检查
+        \item \textbf{事务：}TX01--TX08，成功多表提交，失败无业务副作用
+        \item \textbf{查询：}Q01--Q10 固定 fixture，所有 \code{anomaly_count = 0}
+        \item \textbf{接口：}pytest 覆盖查询、写操作、404/409/422 和响应契约
+      \end{itemize}
+    \column{0.42\textwidth}
+      \begin{alertblock}{现场演示三类拒绝}
+        \begin{enumerate}
+          \item 退役部件再次安装
+          \item 已安装部件重复安装
+          \item 跨型号部件更换
+        \end{enumerate}
+      \end{alertblock}
+      \pending{建议补一张 409 冲突与数据库错误证据截图。}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{性能实验：1 万、10 万、100 万三级对比}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.52\textwidth}
+      \scriptsize
+      \textbf{可重复实验口径}
+      \begin{itemize}
+        \item 独立库 \code{aviation_maintenance_perf}
+        \item 规模口径：三张事实表总记录数，生成比例固定
+        \item \code{flight_log} + \code{installation_record} + \code{maintenance_record}
+        \item 合成数据明确标记，不冒充真实航空数据
+        \item 同一 SQL 多次执行，记录中位数与最快/最慢值
+        \item 保存 EXPLAIN ANALYZE、扫描行和索引命中
+      \end{itemize}
+      \textbf{至少三类查询}
+      \begin{itemize}
+        \item 生命周期追溯
+        \item 安装期间飞行次数与累计时长
+        \item 当前装配/型号维修统计
+      \end{itemize}
+    \column{0.44\textwidth}
+      \smartimage{figures/performance-trend.pdf}{0.34\textheight}{%
+        性能趋势图待补。\\
+        横轴：1 万 / 10 万 / 100 万\\
+        纵轴：查询耗时（ms）}\par
+      \vspace{0.4em}
+      \scriptsize\pending{答辩前补：优化前后耗时、执行计划、结果一致性；不能只取一次最快值。}
+  \end{columns}
+  \sourceNote{教师补充实践要求：三级数据规模观察性能，并实际验证至少一种优化方法。}
+\end{frame}
+
+\begin{frame}{AI 使用审计：把生成结果当作待审查输入}
+  \scriptsize
+  \begin{tabularx}{\textwidth}{C{2.4cm} Y Y Y}
+    \toprule
+    \textbf{审计案例} & \textbf{AI 初始输出/风险} & \textbf{人工识别方法} & \textbf{最终修正} \\
+    \midrule
+    状态设计 & 引入缺少业务依据的额外状态 & 对照项目 PDF 和事务闭包 & 冻结为五状态 \\
+    事实来源 & 把 current\_status 简化为可漂移缓存 & 用历史记录构造冲突反例 & 当前状态与历史同事务维护 \\
+    项目范围 & 误加入不属于项目一的数据模块 & 回查正式说明和九表 DDL & 完整移除，回归生命周期主线 \\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{0.5em}
+  \textbf{要求级别修订：}材料不完整时暂定性能要求；教师截图补齐后修订为 MUST。\\[2pt]
+  \textbf{工具：}Codex、Claude Code；\quad
+  \textbf{原则：}记录提示、问题、修正和验证证据，不提交未经审查的 AI 代码。
+\end{frame}
+
+\begin{frame}{现场演示路线：用一条数据故事串起数据库能力}
+  \footnotesize
+  \begin{enumerate}
+    \item \textbf{生命周期：}打开 \code{DEMO-C-HYD-001}，展示入库、安装、飞行、拆卸、维修和转装。
+    \item \textbf{装配与统计：}查看 \code{DEMO-AC-01} 当前装配、寿命比例和维修/退役分析。
+    \item \textbf{事务写入：}执行合法更换，展示旧安装关闭、新安装新增与状态同步。
+    \item \textbf{非法拦截：}提交退役部件安装或跨型号更换，展示 HTTP 409。
+    \item \textbf{回滚证据：}故意失败后刷新记录，证明无中间状态残留。
+  \end{enumerate}
+
+  \begin{block}{演示数据说明}
+    \code{aviation_maintenance_demo} 是可重复重建的合成演示库，不代表真实航空运营数据。
+  \end{block}
+\end{frame}
+
+\section{总结}
+
+\begin{frame}{总结与当前边界}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \column{0.56\textwidth}
+      \textbf{已经完成}
+      \begin{itemize}
+        \item 九表生命周期模型与历史保留
+        \item 约束、触发器、事务过程和并发验证
+        \item Q01--Q10、FastAPI 接口和 Vue 页面
+      \end{itemize}
+    \column{0.40\textwidth}
+      \textbf{答辩前必须补齐}
+      \begin{itemize}
+        \item ER 图和关键页面截图
+        \item 1 万/10 万/100 万实测
+        \item 优化前后执行计划与趋势图
+      \end{itemize}
+  \end{columns}
+
+  \vspace{0.7em}
+  \centering
+  \Large \alert{核心结论：业务规则落在数据库，历史可追溯，失败可回滚，系统可运行演示。}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Backup slides: not part of the five-minute main presentation.
+% -----------------------------------------------------------------------------
+\appendix
+\setbeamertemplate{frame numbering}{}
+\section{备用页}
+
+\begin{frame}{备用：九张核心表职责}
+  \scriptsize
+  \begin{tabularx}{\textwidth}{C{3.8cm} Y C{2.6cm}}
+    \toprule
+    \textbf{表} & \textbf{职责} & \textbf{关键关系/约束} \\
+    \midrule
+    \code{aircraft} & 飞机主数据与服役状态 & 编号唯一 \\
+    \code{component_model} & 型号、类别、设计寿命、维修周期 & 一型号多实例 \\
+    \code{component} & 可追踪的实物部件实例 & 编号唯一、五状态 \\
+    \code{installation_record} & 安装/拆卸时间区间和责任人 & 当前安装唯一、历史不重叠 \\
+    \code{maintenance_record} & 维修工单流程和维修结果 & 活动工单唯一 \\
+    \shortstack{\texttt{maintenance\_release}\\\texttt{\_record}} & 无需维修后恢复可用的独立证据 & 不等同于取消工单 \\
+    \code{flight_log} & 飞机飞行事实 & 时间严格递增 \\
+    \code{retirement_record} & 正式退役原因、时间、审批与维修来源 & 一部件最多一条 \\
+    \code{operator_user} & 安装、拆卸、维修和审批责任主体 & 历史责任可追踪 \\
+    \bottomrule
+  \end{tabularx}
+\end{frame}
+
+\begin{frame}{备用：当前状态与历史事实分工}
+  \footnotesize
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \textbf{当前业务状态}
+      \begin{itemize}
+        \item \code{available}：可安装、可使用
+        \item \code{installed}：存在当前安装记录
+        \item \code{retired}：终态，不可重新安装
+      \end{itemize}
+      \begin{block}{直接记录}
+        \code{component.current_status} 只能由受控业务事务维护。
+      \end{block}
+    \column{0.48\textwidth}
+      \textbf{维修流程状态}
+      \begin{itemize}
+        \item \code{maintenance_pending}：等待维修或检查结论
+        \item \code{under_maintenance}：活动工单正在维修
+      \end{itemize}
+      \begin{block}{权威历史}
+        安装、维修、退役记录保存事件历史，并与当前状态在同一事务中同步。
+      \end{block}
+  \end{columns}
+  \vspace{0.3em}
+  \alert{特殊路径：}不可修复维修必须在同一事务中完成维修结果与正式退役。
+\end{frame}
+
+\begin{frame}{备用：Q01--Q10 查询清单}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \column{0.49\textwidth}
+      \begin{enumerate}
+        \item 部件完整生命周期时间线
+        \item 飞机当前装配清单
+        \item 部件累计装机时长
+        \item 部件飞行使用统计
+        \item 部件型号维修统计
+      \end{enumerate}
+    \column{0.49\textwidth}
+      \begin{enumerate}\setcounter{enumi}{5}
+        \item 平均维修间隔
+        \item 更换频率排行
+        \item 维修积压与风险清单
+        \item 退役分析
+        \item 操作员业务责任统计
+      \end{enumerate}
+  \end{columns}
+
+  \vspace{0.6em}
+  \begin{block}{容易被问到的查询口径}
+    部件飞行统计必须同时满足飞机相同、飞行完整落入安装区间；不能把某架飞机全年所有飞行都归给曾经短期安装过的部件。
+  \end{block}
+\end{frame}
+
+\begin{frame}{备用：三级性能实验记录模板}
+  \scriptsize
+  \begin{tabularx}{\textwidth}{C{1.3cm} C{1.8cm} C{1.8cm} C{1.8cm} C{1.6cm} C{1.6cm} Y}
+    \toprule
+    \textbf{规模} & \textbf{查询} & \textbf{首次/ms} & \textbf{中位数/ms} & \textbf{扫描行} & \textbf{返回行} & \textbf{索引/执行计划} \\
+    \midrule
+    1 万 & Q01 & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} \\
+    10 万 & Q01 & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} \\
+    100 万 & Q01 & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} \\
+    \midrule
+    1 万 & Q04 & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} \\
+    10 万 & Q04 & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} \\
+    100 万 & Q04 & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} & \pending{待填} \\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{0.5em}
+  \textbf{还需记录：}MySQL/Python/FastAPI/操作系统版本，CPU、内存、存储，执行次数，预热与缓存影响，最快/最慢值，以及优化前后结果一致性。
+\end{frame}
+
+\begin{frame}{备用：答辩与提交材料清单}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \textbf{课程提交材料}
+      \begin{itemize}
+        \item 项目说明与完整技术报告
+        \item 建库、约束、索引、触发器、过程和初始化脚本
+        \item FastAPI + Vue 应用源代码
+        \item AI 使用审计报告
+        \item 生命周期、约束、事务演示录屏
+      \end{itemize}
+    \column{0.48\textwidth}
+      \textbf{命名与安全}
+      \begin{itemize}
+        \item \textbf{源代码-学号1-学号2.rar}
+        \item \textbf{录屏-学号1-学号2.rar}
+        \item \textbf{报告-学号1-学号2.rar}
+        \item 不提交 \code{.env} 和真实数据库密码
+        \item 演示数据与真实数据口径明确区分
+      \end{itemize}
+  \end{columns}
+  \sourceNote{《课程项目汇报及交付物》中的提交材料与命名要求。}
+\end{frame}
+
+\begin{frame}{备用：需要手动准备的图片}
+  \footnotesize
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \textbf{设计与系统截图}
+      \begin{itemize}
+        \item \texttt{er-diagram.pdf}：从 PlantUML 导出九表 ER 图
+        \item \texttt{query-pages.png}：生命周期 + 综合统计拼图
+        \item \texttt{system-overview.png}：仪表盘 + 部件操作拼图
+      \end{itemize}
+    \column{0.48\textwidth}
+      \textbf{性能证据}
+      \begin{itemize}
+        \item \texttt{performance-trend.pdf}：三级规模优化前后耗时
+        \item \texttt{explain-before-after.png}：索引、访问类型、扫描行
+      \end{itemize}
+  \end{columns}
+
+  \begin{block}{制作原则}
+    统一 16:9，保证投影文字可读；性能图只使用实测数据。图片缺失时，源码会显示灰色占位，不会导致编译失败。
+  \end{block}
+\end{frame}
+
+\begin{frame}{团队分工}
+  \begin{tabularx}{\textwidth}{C{2.4cm} Y}
+    \toprule
+    \textbf{成员} & \textbf{实际贡献} \\
+    \midrule
+    刘新莹 & \pending{请按真实情况填写：例如数据库设计、约束与事务、测试或报告统筹。} \\
+    韩卓尔 & \pending{请按真实情况填写：例如 FastAPI/Vue、接口联调、演示数据或录屏。} \\
+    共同完成 & 需求审查、业务假设确认、AI 输出复核、端到端演示与答辩准备。 \\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{0.8em}
+  \alert{注意：}不要按“谁用了哪个 AI 工具”划分贡献，应按两位成员真实完成并能现场解释的模块填写。
+\end{frame}
+
+\begin{frame}[standout]
+  谢谢老师，请批评指正
+\end{frame}
+
+\end{document}

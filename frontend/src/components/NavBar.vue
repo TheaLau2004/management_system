@@ -29,12 +29,6 @@
       <router-link to="/flights" class="nav-item" active-class="router-link-active">
         <span class="nav-icon">✈️</span> 飞行日志
       </router-link>
-      <router-link to="/retirements" class="nav-item" active-class="router-link-active">
-        <span class="nav-icon">🗑️</span> 部件退役
-      </router-link>
-      <router-link to="/illegal-demo" class="nav-item" active-class="router-link-active">
-        <span class="nav-icon">🚫</span> 非法操作拦截演示
-      </router-link>
     </nav>
   </aside>
 </template>

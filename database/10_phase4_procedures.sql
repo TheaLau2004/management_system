@@ -1231,4 +1231,78 @@ BEGIN
   COMMIT;
 END$$
 
+CREATE PROCEDURE sp_create_flight_log(
+  IN p_aircraft_no VARCHAR(64),
+  IN p_mission_no VARCHAR(64),
+  IN p_mission_type VARCHAR(64),
+  IN p_takeoff_time DATETIME,
+  IN p_landing_time DATETIME,
+  IN p_remark TEXT,
+  OUT p_flight_id BIGINT UNSIGNED
+)
+SQL SECURITY DEFINER
+BEGIN
+  DECLARE v_aircraft_id BIGINT UNSIGNED;
+  DECLARE v_aircraft_status VARCHAR(32);
+
+  DECLARE EXIT HANDLER FOR NOT FOUND
+  BEGIN
+    ROLLBACK;
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'aircraft not found for flight log';
+  END;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    ROLLBACK;
+    RESIGNAL;
+  END;
+
+  SET p_flight_id = NULL;
+
+  IF p_mission_no IS NULL OR CHAR_LENGTH(TRIM(p_mission_no)) = 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'flight number is required';
+  END IF;
+
+  IF p_mission_type IS NULL OR CHAR_LENGTH(TRIM(p_mission_type)) = 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'flight mission type is required';
+  END IF;
+
+  IF p_takeoff_time IS NULL OR p_landing_time IS NULL OR p_landing_time <= p_takeoff_time THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'flight time range is invalid';
+  END IF;
+
+  START TRANSACTION;
+
+  SELECT aircraft_id, service_status
+  INTO v_aircraft_id, v_aircraft_status
+  FROM aircraft
+  WHERE aircraft_no = p_aircraft_no
+  FOR UPDATE;
+
+  IF v_aircraft_status = 'retired' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'retired aircraft cannot create flight log';
+  END IF;
+
+  IF v_aircraft_status <> 'in_service' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'aircraft is not in service for flight log';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM flight_log
+    WHERE mission_no = p_mission_no
+  ) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'flight number already exists';
+  END IF;
+
+  INSERT INTO flight_log (
+    aircraft_id, mission_no, mission_type, takeoff_time, landing_time, remark
+  ) VALUES (
+    v_aircraft_id, p_mission_no, p_mission_type, p_takeoff_time, p_landing_time, p_remark
+  );
+
+  SET p_flight_id = LAST_INSERT_ID();
+  COMMIT;
+END$$
+
 DELIMITER ;
