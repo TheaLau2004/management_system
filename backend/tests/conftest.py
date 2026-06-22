@@ -164,6 +164,10 @@ def apitest_seed(db_engine) -> None:
             "APITEST-RETIRE-REPEATED",
             "APITEST-RETIRE-UNDER-MAINT",
             "APITEST-FLIGHT-COMPONENT",
+            "APITEST-CANCEL-INPROGRESS",
+            "APITEST-CANCEL-COMPLETED",
+            "APITEST-CANCEL-REPEATED",
+            "APITEST-CANCEL-EMPTY",
         ]
         for component_no in component_numbers:
             conn.execute(

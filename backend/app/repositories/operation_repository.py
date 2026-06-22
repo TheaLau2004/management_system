@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from app.core.database import connection_scope
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError
 
 
 def _fetch_one(conn: Connection, sql: str, params: dict[str, Any]) -> dict[str, Any] | None:
@@ -220,13 +220,45 @@ def call_complete_maintenance(component_no: str, completed_at: datetime, operato
 def call_cancel_maintenance(component_no: str, cancel_reason: str, operator_no: str) -> dict[str, Any]:
     with connection_scope() as conn:
         try:
-            maintenance_id = resolve_maintenance_id(conn, component_no, "open")
+            order = _fetch_one(
+                conn,
+                """
+                SELECT mr.maintenance_id, mr.status
+                FROM component c
+                JOIN maintenance_record mr ON mr.component_id = c.component_id
+                WHERE c.component_no = :component_no
+                ORDER BY mr.maintenance_id DESC
+                LIMIT 1
+                """,
+                {"component_no": component_no},
+            )
+            if not order:
+                raise NotFoundError("Maintenance order not found", "MAINTENANCE_ORDER_NOT_FOUND")
+            if order["status"] != "open":
+                raise ConflictError("Only open maintenance orders can be cancelled")
+            maintenance_id = int(order["maintenance_id"])
             conn.execute(
                 text("CALL sp_cancel_maintenance(:maintenance_id, :reason, :operator_id)"),
                 {"maintenance_id": maintenance_id, "reason": cancel_reason, "operator_id": resolve_operator_id(conn, operator_no)},
             )
+            result = _fetch_one(
+                conn,
+                """
+                SELECT mr.status AS new_status, c.current_status AS component_status
+                FROM maintenance_record mr
+                JOIN component c ON c.component_id = mr.component_id
+                WHERE mr.maintenance_id = :maintenance_id
+                """,
+                {"maintenance_id": maintenance_id},
+            )
             conn.commit()
-            return {"maintenance_id": maintenance_id, "cancelled_at_available": False}
+            return {
+                "maintenance_id": maintenance_id,
+                "component_no": component_no,
+                "old_status": "open",
+                "new_status": result["new_status"] if result else "cancelled",
+                "component_status": result["component_status"] if result else "maintenance_pending",
+            }
         except Exception:
             conn.rollback()
             raise

@@ -2,15 +2,21 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Path, Query
+from starlette import status
 
 from app.core.config import resolve_as_of_time
-from app.core.exceptions import ok
+from app.core.exceptions import ApiError, ok
 from app.repositories import component_repository as component_repo
 from app.repositories import read_repository as repo
 from app.schemas.components import ComponentCreateRequest
 from app.schemas.common import ComponentStatus
-from app.schemas.responses import ComponentDetailResponse, ComponentLifecycleResponse, ComponentListResponse
+from app.schemas.responses import (
+    ComponentDetailResponse,
+    ComponentLifecycleResponse,
+    ComponentListResponse,
+    ComponentTimelineRangeResponse,
+)
 
 
 router = APIRouter()
@@ -64,5 +70,28 @@ def lifecycle(
             "as_of_time": effective_as_of.isoformat(),
             "data_source": "database",
             "q_mapping": ["Q01", "Q03", "Q04", "Q09"],
+        },
+    )
+
+
+@router.get("/{component_no}/timeline-range", response_model=ComponentTimelineRangeResponse)
+def timeline_range(
+    component_no: str = Path(..., min_length=1),
+    start_time: datetime = Query(...),
+    end_time: datetime = Query(...),
+) -> dict:
+    if start_time >= end_time:
+        raise ApiError(
+            "start_time must be earlier than end_time",
+            "INVALID_TIME_RANGE",
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+    return ok(
+        repo.timeline_range(component_no, start_time, end_time),
+        meta={
+            "data_source": "database",
+            "read_only": True,
+            "point_event_range": "[start_time, end_time)",
+            "flight_range": "takeoff_time >= start_time and landing_time <= end_time",
         },
     )

@@ -125,7 +125,6 @@ class MaintenanceOrderSnapshot(FlexibleModel):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     cancel_reason: str | None = None
-    cancelled_at_available: bool | None = None
 
 
 class LifecycleUsageSummary(FlexibleModel):
@@ -160,6 +159,72 @@ class ComponentLifecycleResponse(FlexibleModel):
     success: bool = True
     message: str = "ok"
     data: ComponentLifecycleData
+    meta: dict[str, Any] = {}
+
+
+class TimelineRangeComponent(FlexibleModel):
+    component_no: str
+    model_code: str
+    model_name: str
+    batch_no: str
+
+
+class TimelineRangeBounds(FlexibleModel):
+    start_time: datetime
+    end_time: datetime
+
+
+class TimelineRangeSnapshot(FlexibleModel):
+    as_of_time: datetime
+    status: str
+    aircraft_no: str | None = None
+    position_code: str | None = None
+    installation_id: int | None = None
+    installed_at: datetime | None = None
+    removed_at: datetime | None = None
+    maintenance_status: str | None = None
+    retired: bool = False
+    status_source: str
+    status_is_estimated: bool = False
+
+
+class TimelineRangeSummary(FlexibleModel):
+    event_count: int
+    flight_count: int
+    flight_hours: float
+    maintenance_count: int
+    install_count: int
+    remove_count: int
+    release_count: int
+    retired: bool
+
+
+class TimelineRangeEvent(FlexibleModel):
+    event_time: datetime
+    event_order: int
+    event_type: str
+    title: str
+    description: str | None = None
+    aircraft_no: str | None = None
+    position_code: str | None = None
+    related_no: str | None = None
+    operator_name: str | None = None
+    duration_hours: float | None = None
+
+
+class ComponentTimelineRangeData(FlexibleModel):
+    component: TimelineRangeComponent
+    range: TimelineRangeBounds
+    start_snapshot: TimelineRangeSnapshot
+    end_snapshot: TimelineRangeSnapshot
+    summary: TimelineRangeSummary
+    events: list[TimelineRangeEvent]
+
+
+class ComponentTimelineRangeResponse(FlexibleModel):
+    success: bool = True
+    message: str = "ok"
+    data: ComponentTimelineRangeData
     meta: dict[str, Any] = {}
 
 
@@ -210,7 +275,10 @@ class OperationResult(FlexibleModel):
     maintenance_id: int | None = None
     retirement_id: int | None = None
     release_id: int | None = None
-    cancelled_at_available: bool | None = None
+    component_no: str | None = None
+    old_status: str | None = None
+    new_status: str | None = None
+    component_status: str | None = None
 
 
 class OperationResultResponse(FlexibleModel):

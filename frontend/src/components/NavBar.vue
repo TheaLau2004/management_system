@@ -11,23 +11,23 @@
       <router-link to="/components" class="nav-item" active-class="router-link-active">
         <span class="nav-icon">📦</span> 部件台账
       </router-link>
-      <router-link to="/lifecycle" class="nav-item" active-class="router-link-active">
-        <span class="nav-icon">🔍</span> 生命周期追溯
-      </router-link>
-      <router-link to="/aircraft-assembly" class="nav-item" active-class="router-link-active">
-        <span class="nav-icon">✈</span> 飞机装配
+      <router-link to="/operations" class="nav-item" active-class="router-link-active">
+        <span class="nav-icon">🔧</span> 部件操作
       </router-link>
       <router-link to="/maintenance" class="nav-item" active-class="router-link-active">
         <span class="nav-icon">🛠</span> 维修管理
       </router-link>
-      <router-link to="/analytics" class="nav-item" active-class="router-link-active">
-        <span class="nav-icon">▥</span> 综合统计
-      </router-link>
-      <router-link to="/operations" class="nav-item" active-class="router-link-active">
-        <span class="nav-icon">🔧</span> 部件操作
+      <router-link to="/lifecycle" class="nav-item" active-class="router-link-active">
+        <span class="nav-icon">🔍</span> 生命周期查询
       </router-link>
       <router-link to="/flights" class="nav-item" active-class="router-link-active">
         <span class="nav-icon">✈️</span> 飞行日志
+      </router-link>
+      <router-link to="/aircraft-assembly" class="nav-item" active-class="router-link-active">
+        <span class="nav-icon">✈</span> 飞机装配
+      </router-link>
+      <router-link to="/analytics" class="nav-item" active-class="router-link-active">
+        <span class="nav-icon">▥</span> 综合统计
       </router-link>
     </nav>
   </aside>

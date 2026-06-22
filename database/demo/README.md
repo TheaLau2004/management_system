@@ -30,6 +30,8 @@
 - `01a_demo_schema.sql`：创建九张核心表，并加载阶段 4 已验收的扩展、触发器和过程。
 - `02_demo_seed.sql`：写入基础实体并通过业务过程回放完整生命周期。
 - `03_demo_verify.sql`：只读检查数量、状态、飞行小时、backlog、退役和一致性。
+- `04_demo_scale_10k.sql`：在基础 seed 后追加约 1 万条 `DEMO-SCALE-*` 确定性合成记录，并执行规模与一致性检查。
+- `05_demo_perf_queries.sql`：只读执行六类核心查询的 `EXPLAIN ANALYZE` 和结果查询，不写入业务数据。
 
 当前冻结九表为：
 
@@ -87,6 +89,24 @@ mysql --login-path=YOUR_LOCAL_LOGIN_PATH --default-character-set=utf8mb4 -e "SOU
 ```
 
 不要在已经有数据的 demo 库上直接重跑 `02_demo_seed.sql`。seed 会检查九张表是否为空；发现已有记录时会故意报错并停止。
+
+### 6.1 可选的 1 万级规模扩展与查询验证
+
+`03_demo_verify.sql` 包含基础 seed 的精确数量预期，必须在规模扩展前运行。扩展完成后，数量和一致性改由 `04_demo_scale_10k.sql` 末尾的检查验收；不要把扩展后出现的基础总数 `MISMATCH` 误判为规模数据非法。
+
+必须从 `C:\management_system` 项目根目录执行：
+
+```powershell
+cd C:\management_system
+mysql --login-path=YOUR_LOCAL_LOGIN_PATH --default-character-set=utf8mb4 -e "SOURCE database/demo/01_demo_reset.sql"
+mysql --login-path=YOUR_LOCAL_LOGIN_PATH --default-character-set=utf8mb4 -e "SOURCE database/demo/01a_demo_schema.sql"
+mysql --login-path=YOUR_LOCAL_LOGIN_PATH --default-character-set=utf8mb4 -e "SOURCE database/demo/02_demo_seed.sql"
+mysql --login-path=YOUR_LOCAL_LOGIN_PATH --default-character-set=utf8mb4 -e "SOURCE database/demo/03_demo_verify.sql"
+mysql --login-path=YOUR_LOCAL_LOGIN_PATH --default-character-set=utf8mb4 -e "SOURCE database/demo/04_demo_scale_10k.sql"
+mysql --login-path=YOUR_LOCAL_LOGIN_PATH --default-character-set=utf8mb4 -e "SOURCE database/demo/05_demo_perf_queries.sql"
+```
+
+`04_demo_scale_10k.sql` 不删除现有样例。若检测到不完整的 `DEMO-SCALE-*` 数据，它会故意停止；由于核心历史禁止物理删除，应从 `01_demo_reset.sql` 开始完整重建。禁止使用 `mysql --force`，也不得在命令、脚本或文档中写入真实密码。
 
 ## 7. 失败处理
 

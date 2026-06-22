@@ -6,19 +6,102 @@
       <div class="snapshot-note">演示业务快照时间：{{ DEFAULT_AS_OF_TIME_LABEL }}</div>
     </div>
 
-    <div class="card">
-      <div class="toolbar" style="margin-bottom:0;">
-        <input
-          v-model="componentNo"
-          placeholder="输入部件编号，如 DEMO-C-HYD-001"
-          style="min-width:320px;"
-          @keyup.enter="search"
-        />
-        <button class="btn btn-primary" @click="search">查询</button>
-        <button v-if="data" class="btn btn-outline btn-sm" @click="exportCSV">导出 CSV</button>
+    <div class="card timeline-range-query">
+      <div class="card-header">时间段追溯查询</div>
+      <p class="timeline-range-intro">
+        完整生命周期用于展示全过程；时间段追溯用于筛选某段时间内发生的状态变化和使用记录。
+      </p>
+      <div class="form-grid timeline-range-form">
+        <label class="field">
+          <span>部件编号</span>
+          <input v-model="selectedComponentNo" list="lifecycle-component-options" placeholder="输入或选择部件编号" />
+          <datalist id="lifecycle-component-options">
+            <option v-for="option in componentOptions" :key="option.component_no" :value="option.component_no">
+              {{ option.component_no }}｜{{ option.model_code || '型号待查询' }}｜{{ option.batch_no || '批次待查询' }}
+            </option>
+          </datalist>
+        </label>
+        <label class="field">
+          <span>开始时间</span>
+          <input v-model="rangeStartTime" type="datetime-local" />
+        </label>
+        <label class="field">
+          <span>结束时间</span>
+          <input v-model="rangeEndTime" type="datetime-local" />
+        </label>
+        <div class="timeline-range-action">
+          <button class="btn btn-primary" :disabled="rangeLoading" @click="searchRange">
+            {{ rangeLoading ? '查询中...' : '查询该时间段状态变化' }}
+          </button>
+          <button class="btn btn-outline" :disabled="loading" @click="search">
+            {{ loading ? '查询中...' : '查询完整生命周期' }}
+          </button>
+        </div>
       </div>
-      <div class="hint-line">默认展示 DEMO-C-HYD-001：液压泵组件的完整生命周期演示链。</div>
+      <div class="hint-line">默认展示 DEMO-C-HYD-001；也可从当前部件台账候选中选择，或直接输入其他编号。</div>
+      <div v-if="componentOptionsTruncated" class="hint-line">当前候选限制为前 500 个部件；其他编号仍可手动输入。</div>
+      <div class="hint-line">本查询为只读查询，不改变数据库数据。</div>
+      <div v-if="rangeError" class="inline-error timeline-range-error">{{ formatError(rangeError) }}</div>
     </div>
+
+    <template v-if="rangeData">
+      <div class="two-col timeline-range-snapshots">
+        <div class="card">
+          <div class="card-header">区间起点状态</div>
+          <div class="detail-grid timeline-snapshot-grid">
+            <div class="detail-row"><span class="detail-label">查询时点</span><span class="detail-value">{{ formatDateTime(rangeData.start_snapshot.as_of_time) }}</span></div>
+            <div class="detail-row"><span class="detail-label">状态</span><span class="detail-value"><span :class="`badge ${statusClass(rangeData.start_snapshot.status)}`">{{ formatStatus(rangeData.start_snapshot.status) }}</span></span></div>
+            <div class="detail-row"><span class="detail-label">飞机</span><span class="detail-value">{{ rangeData.start_snapshot.aircraft_no || '-' }}</span></div>
+            <div class="detail-row"><span class="detail-label">位置</span><span class="detail-value">{{ rangeData.start_snapshot.position_code || '-' }}</span></div>
+            <div class="detail-row"><span class="detail-label">维修状态</span><span class="detail-value">{{ rangeData.start_snapshot.maintenance_status || '-' }}</span></div>
+            <div class="detail-row"><span class="detail-label">重建依据</span><span class="detail-value">{{ snapshotSourceText(rangeData.start_snapshot.status_source) }}</span></div>
+          </div>
+          <div v-if="rangeData.start_snapshot.status_is_estimated" class="data-note">该时点状态包含基于已知历史事件的估计，详见查询口径说明。</div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">区间终点状态</div>
+          <div class="detail-grid timeline-snapshot-grid">
+            <div class="detail-row"><span class="detail-label">查询时点</span><span class="detail-value">{{ formatDateTime(rangeData.end_snapshot.as_of_time) }}</span></div>
+            <div class="detail-row"><span class="detail-label">状态</span><span class="detail-value"><span :class="`badge ${statusClass(rangeData.end_snapshot.status)}`">{{ formatStatus(rangeData.end_snapshot.status) }}</span></span></div>
+            <div class="detail-row"><span class="detail-label">飞机</span><span class="detail-value">{{ rangeData.end_snapshot.aircraft_no || '-' }}</span></div>
+            <div class="detail-row"><span class="detail-label">位置</span><span class="detail-value">{{ rangeData.end_snapshot.position_code || '-' }}</span></div>
+            <div class="detail-row"><span class="detail-label">维修状态</span><span class="detail-value">{{ rangeData.end_snapshot.maintenance_status || '-' }}</span></div>
+            <div class="detail-row"><span class="detail-label">重建依据</span><span class="detail-value">{{ snapshotSourceText(rangeData.end_snapshot.status_source) }}</span></div>
+          </div>
+          <div v-if="rangeData.end_snapshot.status_is_estimated" class="data-note">该时点状态包含基于已知历史事件的估计，详见查询口径说明。</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">区间统计摘要</div>
+        <div class="stat-mini-grid timeline-range-summary">
+          <div><span>事件数量</span><strong>{{ rangeSummary.event_count }}</strong></div>
+          <div><span>飞行次数</span><strong>{{ rangeSummary.flight_count }}</strong></div>
+          <div><span>累计飞行小时</span><strong>{{ formatHours(rangeSummary.flight_hours) }}</strong></div>
+          <div><span>安装事件</span><strong>{{ rangeSummary.install_count }}</strong></div>
+          <div><span>拆卸事件</span><strong>{{ rangeSummary.remove_count }}</strong></div>
+          <div><span>维修工单</span><strong>{{ rangeSummary.maintenance_count }}</strong></div>
+          <div><span>区间内退役</span><strong>{{ rangeSummary.retired ? '是' : '否' }}</strong></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">区间事件时间线</div>
+        <div v-if="rangeEvents.length === 0" class="empty-state">该时间段内没有可定位时间的生命周期事件</div>
+        <div v-else class="timeline timeline-range-events">
+          <div v-for="event in rangeEvents" :key="`${event.event_time}-${event.event_type}-${event.related_no || ''}`" class="timeline-item">
+            <div class="timeline-time">{{ formatDateTime(event.event_time) }}</div>
+            <div class="timeline-body">
+              <span :class="`badge ${rangeEventClass(event.event_type)}`">{{ eventText(event.event_type) }}</span>
+              <strong class="timeline-range-title">{{ event.title }}</strong>
+              <div class="event-detail">{{ event.description || '-' }}</div>
+              <div class="timeline-range-meta">{{ rangeEventMeta(event) }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
 
     <div v-if="loading" class="card state-card">正在加载真实数据库数据...</div>
     <div v-else-if="error" class="alert alert-error">
@@ -100,7 +183,7 @@
               <tr v-for="order in maintenanceOrders" :key="order.maintenance_id">
                 <td>{{ order.maintenance_id }}</td>
                 <td>{{ order.maintenance_type }}</td>
-                <td>{{ order.database_current_status }}</td>
+                <td>{{ maintenanceStatusText(order.database_current_status) }}</td>
                 <td>{{ order.result || '-' }}</td>
                 <td>{{ formatDateTime(order.created_at) }}</td>
                 <td>{{ formatDateTime(order.sent_at) }}</td>
@@ -131,16 +214,29 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { DEFAULT_AS_OF_TIME, DEFAULT_AS_OF_TIME_LABEL, DEFAULT_DEMO_COMPONENT_NO } from '../api/config'
-import { getComponentLifecycle } from '../api/modules/components'
+import { getComponentLifecycle, getComponentTimelineRange, loadComponentOptions } from '../api/modules/components'
 import { eventTypeText, formatDateTime, formatError, formatEventDetail, formatHours, formatStatus, statusClass } from '../utils/format'
 
 const route = useRoute()
-const componentNo = ref(route.query.component_no || DEFAULT_DEMO_COMPONENT_NO)
+const selectedComponentNo = ref(route.query.component_no || DEFAULT_DEMO_COMPONENT_NO)
 const searchedNo = ref('')
 const data = ref(null)
 const loading = ref(false)
 const error = ref(null)
 const notFound = ref(false)
+const rangeStartTime = ref('2026-01-01T00:00')
+const rangeEndTime = ref(DEFAULT_AS_OF_TIME.slice(0, 16))
+const rangeData = ref(null)
+const rangeLoading = ref(false)
+const rangeError = ref(null)
+const componentOptionsTruncated = ref(false)
+const componentOptions = ref([
+  { component_no: 'DEMO-C-HYD-001', model_code: 'DEMO-MODEL-HYD-PUMP', batch_no: '' },
+  { component_no: 'DEMO-C-HYD-002', model_code: 'DEMO-MODEL-HYD-PUMP', batch_no: '' },
+  { component_no: 'DEMO-C-CTRL-001', model_code: 'DEMO-MODEL-CTRL-SURF', batch_no: '' },
+  { component_no: 'DEMO-C-FUEL-002', model_code: 'DEMO-MODEL-FUEL-VALVE', batch_no: '' },
+  { component_no: 'DEMO-C-AVN-002', model_code: 'DEMO-MODEL-AVN-SENSOR', batch_no: '' },
+])
 
 const usage = computed(() => data.value?.usage_summary || {
   installation_count: 0,
@@ -152,11 +248,37 @@ const usage = computed(() => data.value?.usage_summary || {
 })
 const events = computed(() => data.value?.events || [])
 const maintenanceOrders = computed(() => data.value?.maintenance_orders || [])
+const rangeEvents = computed(() => rangeData.value?.events || [])
+const rangeSummary = computed(() => rangeData.value?.summary || {
+  event_count: 0,
+  flight_count: 0,
+  flight_hours: 0,
+  maintenance_count: 0,
+  install_count: 0,
+  remove_count: 0,
+  retired: false,
+})
 
-onMounted(search)
+onMounted(() => {
+  loadLifecycleComponentOptions()
+  search()
+  searchRange()
+})
+
+async function loadLifecycleComponentOptions() {
+  try {
+    const result = await loadComponentOptions()
+    const merged = new Map(componentOptions.value.map((item) => [item.component_no, item]))
+    for (const item of result.options) merged.set(item.component_no, item)
+    componentOptions.value = [...merged.values()].sort((left, right) => left.component_no.localeCompare(right.component_no))
+    componentOptionsTruncated.value = result.truncated
+  } catch {
+    // Fixed demo candidates remain available when the optional list request fails.
+  }
+}
 
 async function search() {
-  const no = String(componentNo.value || '').trim()
+  const no = String(selectedComponentNo.value || '').trim()
   if (!no) return
   searchedNo.value = no
   loading.value = true
@@ -178,40 +300,71 @@ async function search() {
   }
 }
 
+async function searchRange() {
+  const no = String(selectedComponentNo.value || '').trim()
+  const startTime = String(rangeStartTime.value || '').trim()
+  const endTime = String(rangeEndTime.value || '').trim()
+  rangeError.value = null
+  rangeData.value = null
+
+  if (!no || !startTime || !endTime) {
+    rangeError.value = { message: '部件编号、开始时间和结束时间均不能为空' }
+    return
+  }
+  if (new Date(startTime).getTime() >= new Date(endTime).getTime()) {
+    rangeError.value = { message: '开始时间必须严格早于结束时间' }
+    return
+  }
+
+  rangeLoading.value = true
+  try {
+    const result = await getComponentTimelineRange(no, {
+      start_time: startTime,
+      end_time: endTime,
+    })
+    rangeData.value = result.data
+  } catch (err) {
+    rangeError.value = err
+  } finally {
+    rangeLoading.value = false
+  }
+}
+
 function eventText(type) {
   return eventTypeText[type] || type || '-'
 }
 
-function exportCSV() {
-  if (!data.value) return
-  const lines = ['section,key,value']
-  const component = data.value.component
-  for (const key of ['component_no', 'model_code', 'model_name', 'category', 'batch_no', 'database_current_status']) {
-    lines.push(`basic,${key},${csvValue(component[key])}`)
-  }
-  Object.entries(usage.value).forEach(([key, value]) => {
-    lines.push(`usage,${key},${csvValue(value)}`)
-  })
-  events.value.forEach(event => {
-    lines.push(`event,${csvValue(formatDateTime(event.event_time))},${csvValue(`${eventText(event.event_type)}：${formatEventDetail(event)}`)}`)
-  })
-  maintenanceOrders.value.forEach(order => {
-    lines.push(`maintenance,${order.maintenance_id},${csvValue(`${order.maintenance_type} / ${order.database_current_status} / ${order.result || ''}`)}`)
-  })
-  if (data.value.retirement) {
-    lines.push(`retirement,${csvValue(formatDateTime(data.value.retirement.retired_at))},${csvValue(data.value.retirement.reason)}`)
-  }
-  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `${component.component_no}_lifecycle.csv`
-  link.click()
-  URL.revokeObjectURL(url)
+function maintenanceStatusText(status) {
+  return {
+    open: '待开始维修',
+    in_progress: '维修中',
+    completed: '已完成',
+    cancelled: '取消维修',
+  }[status] || status || '-'
 }
 
-function csvValue(value) {
-  const text = String(value ?? '')
-  return `"${text.replaceAll('"', '""')}"`
+function snapshotSourceText(source) {
+  return eventText(source) || source || '-'
 }
+
+function rangeEventClass(type) {
+  if (type === 'RETIREMENT') return 'badge-retired'
+  if (type === 'FLIGHT') return 'badge-installed'
+  if (type === 'INSTALL') return 'badge-available'
+  if (type === 'REMOVE' || String(type || '').startsWith('MAINTENANCE_')) return 'badge-maintenance'
+  return 'badge-neutral'
+}
+
+function rangeEventMeta(event) {
+  const parts = []
+  if (event.aircraft_no) parts.push(`飞机 ${event.aircraft_no}`)
+  if (event.position_code) parts.push(`位置 ${event.position_code}`)
+  if (event.operator_name) parts.push(`责任人 ${event.operator_name}`)
+  if (event.related_no) parts.push(`关联编号 ${event.related_no}`)
+  if (event.duration_hours !== null && event.duration_hours !== undefined) {
+    parts.push(`时长 ${formatHours(event.duration_hours)}`)
+  }
+  return parts.join('；') || '无附加信息'
+}
+
 </script>

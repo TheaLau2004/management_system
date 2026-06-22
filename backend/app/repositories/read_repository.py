@@ -262,10 +262,9 @@ def lifecycle(component_no: str, as_of_time: datetime, flight_start: datetime | 
                mr.status AS database_current_status,
                CASE WHEN mr.completed_at <= :as_of_time THEN mr.result ELSE NULL END AS result,
                mr.created_at, mr.sent_at,
-               CASE WHEN mr.started_at <= :as_of_time THEN mr.started_at ELSE NULL END AS started_at,
-               CASE WHEN mr.completed_at <= :as_of_time THEN mr.completed_at ELSE NULL END AS completed_at,
-               mr.cancel_reason,
-               CASE WHEN mr.status = 'cancelled' THEN FALSE ELSE NULL END AS cancelled_at_available
+                CASE WHEN mr.started_at <= :as_of_time THEN mr.started_at ELSE NULL END AS started_at,
+                CASE WHEN mr.completed_at <= :as_of_time THEN mr.completed_at ELSE NULL END AS completed_at,
+                mr.cancel_reason
         FROM component c
         JOIN maintenance_record mr ON mr.component_id = c.component_id
         WHERE c.component_no = :component_no
@@ -302,6 +301,325 @@ def lifecycle(component_no: str, as_of_time: datetime, flight_start: datetime | 
         "maintenance_orders": maintenance_orders,
         "events": events,
         "retirement": retirement,
+    }
+
+
+def _timeline_snapshot(conn: Any, component_id: int, as_of_time: datetime) -> dict[str, Any]:
+    params = {"component_id": component_id, "as_of_time": as_of_time}
+    state_row = conn.execute(
+        text(
+            """
+            WITH state_events AS (
+              SELECT c.inbound_at AS event_time, 10 AS state_order,
+                     'available' AS status, 'INBOUND' AS status_source,
+                     FALSE AS status_is_estimated
+              FROM component c
+              WHERE c.component_id = :component_id
+              UNION ALL
+              SELECT ir.removed_at, 20, 'available', 'REMOVE', TRUE
+              FROM installation_record ir
+              WHERE ir.component_id = :component_id
+                AND ir.removed_at IS NOT NULL
+              UNION ALL
+              SELECT ir.installed_at, 30, 'installed', 'INSTALL', FALSE
+              FROM installation_record ir
+              WHERE ir.component_id = :component_id
+              UNION ALL
+              SELECT mr.created_at, 40, 'maintenance_pending', 'MAINTENANCE_CREATED', FALSE
+              FROM maintenance_record mr
+              WHERE mr.component_id = :component_id
+              UNION ALL
+              SELECT mr.started_at, 50, 'under_maintenance', 'MAINTENANCE_STARTED', FALSE
+              FROM maintenance_record mr
+              WHERE mr.component_id = :component_id
+                AND mr.started_at IS NOT NULL
+              UNION ALL
+              SELECT mr.completed_at, 60,
+                     CASE mr.result
+                       WHEN 'repaired' THEN 'available'
+                       WHEN 'needs_rework' THEN 'maintenance_pending'
+                       WHEN 'irreparable' THEN 'maintenance_pending'
+                     END,
+                     'MAINTENANCE_COMPLETED', FALSE
+              FROM maintenance_record mr
+              WHERE mr.component_id = :component_id
+                AND mr.status = 'completed'
+                AND mr.completed_at IS NOT NULL
+              UNION ALL
+              SELECT mrr.released_at, 70, 'available', 'MAINTENANCE_RELEASED', FALSE
+              FROM maintenance_release_record mrr
+              WHERE mrr.component_id = :component_id
+              UNION ALL
+              SELECT rr.retired_at, 80, 'retired', 'RETIREMENT', FALSE
+              FROM retirement_record rr
+              WHERE rr.component_id = :component_id
+            )
+            SELECT status, status_source, status_is_estimated
+            FROM state_events
+            WHERE event_time <= :as_of_time
+            ORDER BY event_time DESC, state_order DESC
+            LIMIT 1
+            """
+        ),
+        params,
+    ).mappings().first()
+    if state_row is None:
+        return {
+            "as_of_time": as_of_time,
+            "status": "not_inbound",
+            "aircraft_no": None,
+            "position_code": None,
+            "installation_id": None,
+            "installed_at": None,
+            "removed_at": None,
+            "maintenance_status": None,
+            "retired": False,
+            "status_source": "BEFORE_INBOUND",
+            "status_is_estimated": False,
+        }
+
+    location_rows = conn.execute(
+        text(
+            """
+            SELECT ir.installation_id, a.aircraft_no, ir.position_code,
+                   ir.installed_at, ir.removed_at
+            FROM installation_record ir
+            JOIN aircraft a ON a.aircraft_id = ir.aircraft_id
+            WHERE ir.component_id = :component_id
+              AND ir.installed_at <= :as_of_time
+              AND (ir.removed_at IS NULL OR :as_of_time < ir.removed_at)
+            ORDER BY ir.installed_at DESC, ir.installation_id DESC
+            """
+        ),
+        params,
+    ).mappings().all()
+    if len(location_rows) > 1:
+        raise ApiError(
+            "Multiple active locations found at snapshot time",
+            "LIFECYCLE_LOCATION_CONFLICT",
+            409,
+        )
+    location = dict(location_rows[0]) if location_rows else {}
+
+    maintenance_row = conn.execute(
+        text(
+            """
+            SELECT mr.maintenance_id,
+                   CASE
+                     WHEN mr.started_at <= :as_of_time
+                      AND (mr.completed_at IS NULL OR :as_of_time < mr.completed_at)
+                      AND mr.status IN ('in_progress', 'completed')
+                       THEN 'in_progress'
+                     WHEN mr.created_at <= :as_of_time
+                      AND (mr.started_at IS NULL OR :as_of_time < mr.started_at)
+                      AND mr.status IN ('open', 'in_progress', 'completed')
+                       THEN 'open'
+                     ELSE NULL
+                   END AS maintenance_status
+            FROM maintenance_record mr
+            WHERE mr.component_id = :component_id
+              AND mr.created_at <= :as_of_time
+              AND mr.status <> 'cancelled'
+            HAVING maintenance_status IS NOT NULL
+            ORDER BY mr.created_at DESC, mr.maintenance_id DESC
+            LIMIT 1
+            """
+        ),
+        params,
+    ).mappings().first()
+
+    snapshot_status = str(state_row["status"])
+    if location:
+        snapshot_status = "installed"
+    retired = snapshot_status == "retired"
+    return {
+        "as_of_time": as_of_time,
+        "status": snapshot_status,
+        "aircraft_no": location.get("aircraft_no"),
+        "position_code": location.get("position_code"),
+        "installation_id": location.get("installation_id"),
+        "installed_at": location.get("installed_at"),
+        "removed_at": location.get("removed_at"),
+        "maintenance_status": maintenance_row["maintenance_status"] if maintenance_row else None,
+        "retired": retired,
+        "status_source": "INSTALL" if location else state_row["status_source"],
+        "status_is_estimated": False if location else bool(state_row["status_is_estimated"]),
+    }
+
+
+def timeline_range(component_no: str, start_time: datetime, end_time: datetime) -> dict[str, Any]:
+    normalized_component_no = component_no.strip()
+    if not normalized_component_no:
+        raise ApiError("component_no must not be empty", "REQUEST_VALIDATION_FAILED", 422)
+
+    params = {
+        "component_no": normalized_component_no,
+        "start_time": start_time,
+        "end_time": end_time,
+    }
+    with connection_scope() as conn:
+        component_row = conn.execute(
+            text(
+                """
+                SELECT c.component_id, c.component_no, c.batch_no,
+                       cm.model_code, cm.model_name
+                FROM component c
+                JOIN component_model cm ON cm.model_id = c.model_id
+                WHERE c.component_no = :component_no
+                """
+            ),
+            params,
+        ).mappings().first()
+        if component_row is None:
+            raise NotFoundError("Component not found", "RESOURCE_NOT_FOUND")
+
+        component_id = int(component_row["component_id"])
+        range_params = {**params, "component_id": component_id}
+        start_snapshot = _timeline_snapshot(conn, component_id, start_time)
+        end_snapshot = _timeline_snapshot(conn, component_id, end_time)
+        event_rows = conn.execute(
+            text(
+                """
+                WITH range_events AS (
+                  SELECT c.inbound_at AS event_time, 10 AS event_order, 'INBOUND' AS event_type,
+                         '部件入库' AS title,
+                         CONCAT('批次 ', c.batch_no) AS description,
+                         CAST(NULL AS CHAR(64)) AS aircraft_no,
+                         CAST(NULL AS CHAR(64)) AS position_code,
+                         c.component_no AS related_no,
+                         CAST(NULL AS CHAR(128)) AS operator_name,
+                         CAST(NULL AS DECIMAL(12, 2)) AS duration_hours
+                  FROM component c
+                  WHERE c.component_id = :component_id
+                    AND c.inbound_at >= :start_time AND c.inbound_at < :end_time
+                  UNION ALL
+                  SELECT ir.installed_at, 20, 'INSTALL',
+                         CONCAT('安装至 ', a.aircraft_no),
+                         CONCAT('位置 ', ir.position_code,
+                                IF(ir.install_reason IS NULL, '', CONCAT('；原因：', ir.install_reason))),
+                         a.aircraft_no, ir.position_code, CAST(ir.installation_id AS CHAR),
+                         ou.name, NULL
+                  FROM installation_record ir
+                  JOIN aircraft a ON a.aircraft_id = ir.aircraft_id
+                  JOIN operator_user ou ON ou.operator_id = ir.installed_by
+                  WHERE ir.component_id = :component_id
+                    AND ir.installed_at >= :start_time AND ir.installed_at < :end_time
+                  UNION ALL
+                  SELECT fl.takeoff_time, 30, 'FLIGHT',
+                         CONCAT('飞行任务 ', COALESCE(fl.mission_no, CONCAT('#', fl.flight_id))),
+                         CONCAT(COALESCE(fl.mission_type, '未分类任务'), '；',
+                                DATE_FORMAT(fl.takeoff_time, '%Y-%m-%d %H:%i'), ' 至 ',
+                                DATE_FORMAT(fl.landing_time, '%Y-%m-%d %H:%i')),
+                         a.aircraft_no, ir.position_code,
+                         COALESCE(fl.mission_no, CAST(fl.flight_id AS CHAR)), NULL,
+                         TIMESTAMPDIFF(MINUTE, fl.takeoff_time, fl.landing_time) / 60.0
+                  FROM installation_record ir
+                  JOIN flight_log fl ON fl.aircraft_id = ir.aircraft_id
+                  JOIN aircraft a ON a.aircraft_id = fl.aircraft_id
+                  WHERE ir.component_id = :component_id
+                    AND ir.installed_at <= fl.takeoff_time
+                    AND (ir.removed_at IS NULL OR fl.landing_time <= ir.removed_at)
+                    AND fl.takeoff_time >= :start_time
+                    AND fl.landing_time <= :end_time
+                  UNION ALL
+                  SELECT ir.removed_at, 40, 'REMOVE',
+                         CONCAT('从 ', a.aircraft_no, ' 拆卸'),
+                         CONCAT('位置 ', ir.position_code, '；原因：', ir.remove_reason),
+                         a.aircraft_no, ir.position_code, CAST(ir.installation_id AS CHAR),
+                         ou.name, NULL
+                  FROM installation_record ir
+                  JOIN aircraft a ON a.aircraft_id = ir.aircraft_id
+                  JOIN operator_user ou ON ou.operator_id = ir.removed_by
+                  WHERE ir.component_id = :component_id
+                    AND ir.removed_at IS NOT NULL
+                    AND ir.removed_at >= :start_time AND ir.removed_at < :end_time
+                  UNION ALL
+                  SELECT mr.created_at, 50, 'MAINTENANCE_CREATED', '创建维修工单',
+                         CONCAT(mr.maintenance_type, '；', mr.fault_description),
+                         NULL, NULL, CAST(mr.maintenance_id AS CHAR), ou.name, NULL
+                  FROM maintenance_record mr
+                  JOIN operator_user ou ON ou.operator_id = mr.responsible_by
+                  WHERE mr.component_id = :component_id
+                    AND mr.created_at >= :start_time AND mr.created_at < :end_time
+                  UNION ALL
+                  SELECT mr.started_at, 60, 'MAINTENANCE_STARTED', '开始维修',
+                         CONCAT('维修类型：', mr.maintenance_type),
+                         NULL, NULL, CAST(mr.maintenance_id AS CHAR), ou.name, NULL
+                  FROM maintenance_record mr
+                  JOIN operator_user ou ON ou.operator_id = mr.responsible_by
+                  WHERE mr.component_id = :component_id
+                    AND mr.started_at IS NOT NULL
+                    AND mr.started_at >= :start_time AND mr.started_at < :end_time
+                  UNION ALL
+                  SELECT mr.completed_at, 70, 'MAINTENANCE_COMPLETED', '完成维修',
+                         CONCAT('维修结果：', mr.result),
+                         NULL, NULL, CAST(mr.maintenance_id AS CHAR), ou.name, NULL
+                  FROM maintenance_record mr
+                  JOIN operator_user ou ON ou.operator_id = mr.responsible_by
+                  WHERE mr.component_id = :component_id
+                    AND mr.status = 'completed'
+                    AND mr.completed_at IS NOT NULL
+                    AND mr.completed_at >= :start_time AND mr.completed_at < :end_time
+                  UNION ALL
+                  SELECT mrr.released_at, 80, 'MAINTENANCE_RELEASED', '解除待维修',
+                         CONCAT(mrr.release_reason, '；检查结论：', mrr.check_conclusion),
+                         NULL, NULL, CAST(mrr.release_id AS CHAR), ou.name, NULL
+                  FROM maintenance_release_record mrr
+                  JOIN operator_user ou ON ou.operator_id = mrr.released_by
+                  WHERE mrr.component_id = :component_id
+                    AND mrr.released_at >= :start_time AND mrr.released_at < :end_time
+                  UNION ALL
+                  SELECT rr.retired_at, 90, 'RETIREMENT', '部件退役',
+                         CONCAT(rr.reason,
+                                IF(rr.remark IS NULL, '', CONCAT('；备注：', rr.remark))),
+                         NULL, NULL, CAST(rr.retirement_id AS CHAR), ou.name, NULL
+                  FROM retirement_record rr
+                  JOIN operator_user ou ON ou.operator_id = rr.approved_by
+                  WHERE rr.component_id = :component_id
+                    AND rr.retired_at >= :start_time AND rr.retired_at < :end_time
+                )
+                SELECT event_time, event_order, event_type, title, description,
+                       aircraft_no, position_code, related_no, operator_name, duration_hours
+                FROM range_events
+                ORDER BY event_time ASC, event_order ASC, event_type ASC
+                """
+            ),
+            range_params,
+        ).mappings().all()
+
+    events = [dict(row) for row in event_rows]
+    flight_events = [event for event in events if event["event_type"] == "FLIGHT"]
+    maintenance_ids = {
+        event["related_no"]
+        for event in events
+        if event["event_type"] in {
+            "MAINTENANCE_CREATED",
+            "MAINTENANCE_STARTED",
+            "MAINTENANCE_COMPLETED",
+        }
+    }
+    summary = {
+        "event_count": len(events),
+        "flight_count": len(flight_events),
+        "flight_hours": round(sum(float(event["duration_hours"] or 0) for event in flight_events), 2),
+        "maintenance_count": len(maintenance_ids),
+        "install_count": sum(event["event_type"] == "INSTALL" for event in events),
+        "remove_count": sum(event["event_type"] == "REMOVE" for event in events),
+        "release_count": sum(event["event_type"] == "MAINTENANCE_RELEASED" for event in events),
+        "retired": any(event["event_type"] == "RETIREMENT" for event in events),
+    }
+    return {
+        "component": {
+            "component_no": component_row["component_no"],
+            "model_code": component_row["model_code"],
+            "model_name": component_row["model_name"],
+            "batch_no": component_row["batch_no"],
+        },
+        "range": {"start_time": start_time, "end_time": end_time},
+        "start_snapshot": start_snapshot,
+        "end_snapshot": end_snapshot,
+        "summary": summary,
+        "events": events,
     }
 
 

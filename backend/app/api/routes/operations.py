@@ -54,7 +54,11 @@ def complete_maintenance(payload: CompleteMaintenanceRequest) -> dict:
 
 @router.post("/maintenance/cancel", response_model=OperationResultResponse)
 def cancel_maintenance(payload: CancelMaintenanceRequest) -> dict:
-    return ok(repo.call_cancel_maintenance(**payload.model_dump()), meta={"procedure": "sp_cancel_maintenance"})
+    return ok(
+        repo.call_cancel_maintenance(**payload.model_dump()),
+        message="维修工单已取消，部件仍处于待维修状态",
+        meta={"procedure": "sp_cancel_maintenance"},
+    )
 
 
 @router.post("/maintenance/release", response_model=OperationResultResponse)

@@ -359,6 +359,14 @@ tbody tr:hover { background: #f0fdfa; }
 .btn-danger { background: var(--danger); color: var(--white); }
 .btn-danger:hover { background: #b91c1c; }
 
+.maintenance-cancel-panel {
+  margin: 12px 0 18px;
+  padding: 16px;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  background: #fffafa;
+}
+
 .btn-outline {
   background: var(--white);
   color: var(--gray-700);
@@ -621,6 +629,65 @@ tbody tr:hover { background: #f0fdfa; }
 }
 
 .timeline-body { font-size: 13.5px; color: var(--gray-900); }
+
+.timeline-range-query {
+  margin-top: 20px;
+}
+
+.timeline-range-intro {
+  margin: 0 0 16px;
+  color: var(--gray-700);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.timeline-range-form {
+  grid-template-columns: minmax(220px, 1.15fr) minmax(210px, 1fr) minmax(210px, 1fr) auto;
+  align-items: end;
+}
+
+.timeline-range-action {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.timeline-range-action .btn {
+  min-height: 40px;
+}
+
+.timeline-range-error {
+  margin-top: 14px;
+}
+
+.timeline-range-snapshots {
+  margin-top: 20px;
+}
+
+.timeline-snapshot-grid {
+  grid-template-columns: 1fr;
+}
+
+.timeline-range-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.timeline-range-title {
+  margin-left: 10px;
+}
+
+.timeline-range-meta {
+  margin-top: 6px;
+  color: var(--gray-500);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.timeline-range-events .timeline-item:last-child {
+  padding-bottom: 4px;
+}
 
 /* ========== 详情网格 ========== */
 .detail-grid {
@@ -1180,6 +1247,8 @@ tbody tr:hover { background: #f0fdfa; }
 /* ========== 响应式 ========== */
 @media (max-width: 1200px) {
   .stat-grid { grid-template-columns: repeat(3, 1fr); }
+  .timeline-range-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .timeline-range-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .operation-preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .operation-result-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -1211,6 +1280,10 @@ tbody tr:hover { background: #f0fdfa; }
   .inbound-preset-actions { margin-top: 10px; }
   .inbound-form { grid-template-columns: 1fr; }
   .inbound-code-row { grid-template-columns: 1fr; }
+  .timeline-range-form { grid-template-columns: 1fr; }
+  .timeline-range-summary { grid-template-columns: 1fr; }
+  .timeline-range-action .btn { width: 100%; }
+  .timeline-range-title { display: block; margin: 7px 0 0; }
   .toolbar input,
   .toolbar select { width: 100%; min-width: 0; box-sizing: border-box; }
   .operation-section-heading { display: block; }

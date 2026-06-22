@@ -179,9 +179,18 @@
       </div>
 
       <div class="toolbar">
-        <input v-model="filters.component_no" placeholder="部件编号 component_no" @keyup.enter="loadComponents(1)" />
-        <input v-model="filters.model_code" placeholder="型号 model_code" @keyup.enter="loadComponents(1)" />
-        <input v-model="filters.batch_no" placeholder="批次 batch_no" @keyup.enter="loadComponents(1)" />
+        <input v-model="filters.component_no" list="component-filter-options" placeholder="输入或选择部件编号" @keyup.enter="loadComponents(1)" />
+        <datalist id="component-filter-options">
+          <option v-for="value in filterComponentOptions" :key="value" :value="value"></option>
+        </datalist>
+        <input v-model="filters.model_code" list="model-filter-options" placeholder="输入或选择型号" @keyup.enter="loadComponents(1)" />
+        <datalist id="model-filter-options">
+          <option v-for="model in filterModelOptions" :key="model.code" :value="model.code">{{ model.code }}｜{{ model.name }}</option>
+        </datalist>
+        <input v-model="filters.batch_no" list="batch-filter-options" placeholder="输入或选择批次" @keyup.enter="loadComponents(1)" />
+        <datalist id="batch-filter-options">
+          <option v-for="value in filterBatchOptions" :key="value" :value="value"></option>
+        </datalist>
         <select v-model="filters.current_status" @change="loadComponents(1)">
           <option value="">全部状态</option>
           <option value="available">可用</option>
@@ -192,6 +201,7 @@
         </select>
         <button class="btn btn-primary" @click="loadComponents(1)">查询</button>
         <button class="btn btn-outline" @click="resetFilters">清空</button>
+        <span v-if="componentOptionsTruncated" class="muted">候选仅显示前 500 项，仍可手动输入筛选。</span>
       </div>
 
       <div v-if="loading" class="state-card">正在加载真实数据库数据...</div>
@@ -240,7 +250,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { DEFAULT_AS_OF_TIME_LABEL } from '../api/config'
-import { createComponent, getComponent, listComponents } from '../api/modules/components'
+import { createComponent, getComponent, listComponents, loadComponentOptions } from '../api/modules/components'
 import { formatDateTime, formatError, formatStatus, statusClass } from '../utils/format'
 
 const modelOptions = [
@@ -274,6 +284,8 @@ const inbound = reactive({
   inbound_at: '2026-07-24T09:00', current_status: 'available',
 })
 const rows = ref([])
+const componentOptionRows = ref([])
+const componentOptionsTruncated = ref(false)
 const meta = ref({ page: 1, page_size: 20, total: 0 })
 const loading = ref(false)
 const error = ref(null)
@@ -288,6 +300,15 @@ const filters = reactive({ component_no: '', model_code: '', current_status: '',
 const page = computed(() => meta.value.page || 1)
 const totalPages = computed(() => Math.max(1, Math.ceil((meta.value.total || 0) / pageSize)))
 const selectedModel = computed(() => modelOptions.find((model) => model.code === inbound.model_code) || null)
+const filterComponentOptions = computed(() => uniqueSorted(componentOptionRows.value.map((row) => row.component_no)))
+const filterBatchOptions = computed(() => uniqueSorted(componentOptionRows.value.map((row) => row.batch_no)))
+const filterModelOptions = computed(() => {
+  const options = new Map()
+  for (const row of componentOptionRows.value) {
+    if (row.model_code) options.set(row.model_code, { code: row.model_code, name: row.model_name || '-' })
+  }
+  return [...options.values()].sort((left, right) => left.code.localeCompare(right.code))
+})
 const existenceText = computed(() => ({
   checking: '正在检查', exists: '已存在', available: '未发现重复', error: '检查失败', unknown: '尚未检查',
 }[existenceStatus.value]))
@@ -304,7 +325,18 @@ const inboundResultClass = computed(() => {
   return 'operation-result-error'
 })
 
-onMounted(() => loadComponents(1))
+onMounted(() => Promise.all([loadComponents(1), loadFilterOptions()]))
+
+async function loadFilterOptions() {
+  try {
+    const result = await loadComponentOptions()
+    componentOptionRows.value = result.options
+    componentOptionsTruncated.value = result.truncated
+  } catch {
+    componentOptionRows.value = rows.value
+    componentOptionsTruncated.value = false
+  }
+}
 
 async function loadComponents(nextPage = 1) {
   loading.value = true
@@ -316,6 +348,7 @@ async function loadComponents(nextPage = 1) {
       current_status: filters.current_status, batch_no: filters.batch_no.trim(),
     })
     rows.value = response.data || []
+    if (componentOptionRows.value.length === 0) componentOptionRows.value = rows.value
     meta.value = response.meta || { page: nextPage, page_size: pageSize, total: rows.value.length }
   } catch (err) {
     error.value = err
@@ -324,6 +357,10 @@ async function loadComponents(nextPage = 1) {
   } finally {
     loading.value = false
   }
+}
+
+function uniqueSorted(values) {
+  return [...new Set(values.filter(Boolean))].sort((left, right) => left.localeCompare(right))
 }
 
 function resetFilters() {

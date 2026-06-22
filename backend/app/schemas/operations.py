@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.common import BusinessCode, MaintenanceResult, MaintenanceType, NonEmptyStr
 
@@ -82,6 +82,8 @@ class CompleteMaintenanceRequest(BaseModel):
 
 
 class CancelMaintenanceRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     component_no: BusinessCode
     cancel_reason: NonEmptyStr
     operator_no: BusinessCode
@@ -103,4 +105,3 @@ class RetireRequest(BaseModel):
     operator_no: BusinessCode
     open_cancel_reason: str | None = None
     remark: str | None = None
-

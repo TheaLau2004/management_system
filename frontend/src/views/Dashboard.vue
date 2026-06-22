@@ -93,8 +93,8 @@
               <tbody>
                 <tr v-for="row in backlogRows.slice(0, 8)" :key="`${row.component_no}-${row.backlog_type}`">
                   <td><strong>{{ row.component_no }}</strong></td>
-                  <td>{{ row.backlog_type }}</td>
-                  <td><span :class="riskClass(row.risk_category)">{{ row.risk_category }}</span></td>
+                  <td>{{ backlogTypeText(row.backlog_type) }}</td>
+                  <td><span :class="riskClass(row.risk_category)">{{ riskText(row.risk_category) }}</span></td>
                   <td>{{ row.waiting_hours ?? '-' }}</td>
                 </tr>
               </tbody>
@@ -253,5 +253,24 @@ function riskClass(value) {
     normal: 'badge badge-available',
   }
   return map[value] || 'badge badge-neutral'
+}
+
+function backlogTypeText(value) {
+  const map = {
+    missing_order: '缺少活动维修工单',
+    open: '待开始维修',
+    in_progress: '维修中',
+  }
+  return map[value] || value || '-'
+}
+
+function riskText(value) {
+  const map = {
+    missing_order: '缺少活动维修工单',
+    overdue: '已超期',
+    warning: '预警',
+    normal: '正常',
+  }
+  return map[value] || value || '-'
 }
 </script>

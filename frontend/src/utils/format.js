@@ -1,4 +1,5 @@
 export const componentStatusText = {
+  not_inbound: '尚未入库',
   available: '可用',
   installed: '已安装',
   maintenance_pending: '待维修',
@@ -21,7 +22,10 @@ export const eventTypeText = {
   MAINTENANCE_CREATED: '创建维修',
   MAINTENANCE_STARTED: '开始维修',
   MAINTENANCE_COMPLETED: '完成维修',
+  MAINTENANCE_CANCELLED: '取消维修',
   MAINTENANCE_RELEASED: '解除待维修',
+  FLIGHT: '飞行',
+  RETIREMENT: '退役',
   RETIRED: '退役',
 }
 

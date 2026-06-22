@@ -355,12 +355,57 @@
         <button class="btn btn-outline" @click="resetFilters">清空</button>
       </div>
 
+      <div v-if="cancelTarget" class="maintenance-cancel-panel">
+        <div class="operation-section-heading">
+          <div>
+            <h3>取消维修工单 #{{ cancelTarget.maintenance_id }}</h3>
+            <p>{{ cancelTarget.component_no }}｜{{ maintenanceTypeText(cancelTarget.maintenance_type) }}</p>
+          </div>
+          <span class="badge badge-maintenance-pending">仅限 open 工单</span>
+        </div>
+        <div class="operation-warning compact-operation-warning">
+          <strong>取消规则</strong>
+          仅允许取消尚未开始的 open 工单。按照项目冻结规则，取消后工单变为 cancelled，部件仍保持 maintenance_pending；恢复可用必须另行执行“解除待维修”。
+        </div>
+        <form class="form-grid" @submit.prevent="submitCancelMaintenance">
+          <div class="form-group form-span-2">
+            <label for="maintenance-cancel-reason">取消原因</label>
+            <textarea id="maintenance-cancel-reason" v-model.trim="cancelReason" rows="2" maxlength="255" required placeholder="请填写取消原因"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="maintenance-cancel-operator">操作员</label>
+            <select id="maintenance-cancel-operator" v-model="cancelOperatorNo" required>
+              <option v-for="operator in operators" :key="operator.operator_no" :value="operator.operator_no">
+                {{ operator.operator_no }}｜{{ operator.name }}
+              </option>
+            </select>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-danger" type="submit" :disabled="cancelSubmitting || !cancelReason.trim()">
+              {{ cancelSubmitting ? '正在取消...' : '确认取消工单' }}
+            </button>
+            <button class="btn btn-outline" type="button" :disabled="cancelSubmitting" @click="closeCancelPanel">关闭</button>
+          </div>
+        </form>
+        <div v-if="cancelError" class="inline-error">{{ formatError(cancelError) }}</div>
+        <div v-if="cancelResult" :class="['operation-result', cancelResult.success ? 'operation-result-success' : 'operation-result-conflict']">
+          <strong>{{ cancelResult.success ? '维修工单已取消' : '取消请求被拒绝' }}</strong>
+          <p>{{ cancelResult.message }}</p>
+          <div class="operation-result-summary">
+            <div><span>工单状态</span><strong>{{ cancelResult.before?.target_order?.status || '-' }} → {{ cancelResult.after?.target_order?.status || '-' }}</strong></div>
+            <div><span>部件状态</span><strong>{{ cancelResult.after?.component_status || '-' }}</strong></div>
+            <div><span>取消原因</span><strong>{{ cancelResult.after?.target_order?.cancel_reason || cancelResult.request.cancel_reason }}</strong></div>
+            <div><span>数据库事务</span><strong>{{ cancelResult.success ? '已提交' : '无业务副作用' }}</strong></div>
+          </div>
+        </div>
+      </div>
+
       <div v-if="ordersLoading" class="state-card">正在加载真实维修工单...</div>
       <div v-else-if="ordersError" class="inline-error">维修工单加载失败：{{ formatError(ordersError) }}</div>
       <div v-else-if="orderRows.length === 0" class="empty-state">暂无维修工单</div>
       <div v-else class="table-wrap">
         <table>
-          <thead><tr><th>ID</th><th>部件</th><th>类型</th><th>状态</th><th>结果</th><th>故障描述</th><th>创建</th><th>送修</th><th>开始</th><th>完成</th><th>责任人</th><th>取消原因</th></tr></thead>
+          <thead><tr><th>ID</th><th>部件</th><th>类型</th><th>状态</th><th>结果</th><th>故障描述</th><th>创建</th><th>送修</th><th>开始</th><th>完成</th><th>责任人</th><th>取消原因</th><th>操作</th></tr></thead>
           <tbody>
             <tr v-for="row in orderRows" :key="row.maintenance_id">
               <td>{{ row.maintenance_id }}</td>
@@ -371,6 +416,10 @@
               <td>{{ row.fault_description || '-' }}</td>
               <td>{{ formatDateTime(row.created_at) }}</td><td>{{ formatDateTime(row.sent_at) }}</td><td>{{ formatDateTime(row.started_at) }}</td><td>{{ formatDateTime(row.completed_at) }}</td>
               <td>{{ row.responsible_operator_no || '-' }}</td><td>{{ row.cancel_reason || '-' }}</td>
+              <td>
+                <button v-if="row.status === 'open'" class="btn btn-outline btn-sm" type="button" @click="openCancelPanel(row)">取消工单</button>
+                <span v-else class="muted">-</span>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -390,6 +439,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { DEFAULT_AS_OF_TIME_LABEL } from '../api/config'
 import { getComponent, getComponentLifecycle, listComponents } from '../api/modules/components'
 import {
+  cancelMaintenance,
   completeMaintenance,
   createMaintenanceOrder,
   getBacklog,
@@ -471,6 +521,12 @@ const completePreviewError = ref(null)
 const completeSubmitting = ref(false)
 const completeResult = ref(null)
 let completePreviewRequestId = 0
+const cancelTarget = ref(null)
+const cancelReason = ref('')
+const cancelOperatorNo = ref('OP-DEMO-001')
+const cancelSubmitting = ref(false)
+const cancelError = ref(null)
+const cancelResult = ref(null)
 
 const page = computed(() => orderMeta.value.page || 1)
 const totalPages = computed(() => Math.max(1, Math.ceil((orderMeta.value.total || 0) / pageSize)))
@@ -746,6 +802,7 @@ async function fetchWorkflowEvidence(componentNo, maintenanceId = null, includeL
         result: targetOrder.result || null,
         started_at: targetOrder.started_at || null,
         completed_at: targetOrder.completed_at || null,
+        cancel_reason: targetOrder.cancel_reason || null,
       } : null,
       active_order: activeOrder ? {
         maintenance_id: activeOrder.maintenance_id,
@@ -765,8 +822,75 @@ function workflowEvidenceEqual(before, after) {
 }
 
 async function refreshWorkflowViews() {
-  await Promise.all([loadWorkflowOrders(), loadOrders(1), loadBacklog(), loadCreateReferences()])
+  await Promise.all([loadWorkflowOrders(), loadOrders(page.value), loadBacklog(), loadCreateReferences()])
   await Promise.all([refreshStartPreview(), refreshCompletePreview(), refreshCreatePreview()])
+}
+
+function openCancelPanel(order) {
+  if (order.status !== 'open') return
+  cancelTarget.value = order
+  cancelReason.value = ''
+  cancelOperatorNo.value = operators.some((operator) => operator.operator_no === order.responsible_operator_no)
+    ? order.responsible_operator_no
+    : 'OP-DEMO-001'
+  cancelError.value = null
+  cancelResult.value = null
+}
+
+function closeCancelPanel() {
+  cancelTarget.value = null
+  cancelReason.value = ''
+  cancelError.value = null
+  cancelResult.value = null
+}
+
+async function submitCancelMaintenance() {
+  const reason = cancelReason.value.trim()
+  if (!cancelTarget.value || !reason) {
+    cancelError.value = { message: '取消原因不能为空' }
+    return
+  }
+  cancelSubmitting.value = true
+  cancelError.value = null
+  const request = {
+    component_no: cancelTarget.value.component_no,
+    cancel_reason: reason,
+    operator_no: cancelOperatorNo.value,
+  }
+  const before = await fetchWorkflowEvidence(request.component_no, cancelTarget.value.maintenance_id)
+  try {
+    let outcome
+    try {
+      const response = await cancelMaintenance(request)
+      outcome = {
+        success: true,
+        status: 200,
+        error_code: null,
+        message: response.message || '维修工单已取消，部件仍处于待维修状态。',
+        data: response.data,
+      }
+    } catch (error) {
+      outcome = {
+        success: false,
+        status: error.status || 0,
+        error_code: error.error_code || error.code || 'REQUEST_FAILED',
+        message: error.message || '取消维修工单请求被拒绝',
+        details: error.details || error.detail || null,
+      }
+    }
+    const after = await fetchWorkflowEvidence(request.component_no, cancelTarget.value.maintenance_id)
+    cancelResult.value = {
+      ...outcome,
+      request,
+      before,
+      after,
+      occurred_at: new Date().toISOString(),
+      sideEffectFree: outcome.success ? null : workflowEvidenceEqual(before, after),
+    }
+    await refreshWorkflowViews()
+  } finally {
+    cancelSubmitting.value = false
+  }
 }
 
 async function submitStartMaintenance() {
@@ -981,11 +1105,11 @@ function resetFilters() {
 }
 
 function backlogTypeText(value) {
-  return { missing_order: '缺少活动工单', open: '待开始', in_progress: '维修中' }[value] || value || '-'
+  return { missing_order: '缺少活动维修工单', open: '待开始维修', in_progress: '维修中' }[value] || value || '-'
 }
 
 function riskText(value) {
-  return { missing_order: '缺少工单', overdue: '逾期', warning: '预警', normal: '正常' }[value] || value || '-'
+  return { missing_order: '缺少活动维修工单', overdue: '已超期', warning: '预警', normal: '正常' }[value] || value || '-'
 }
 
 function riskClass(value) {

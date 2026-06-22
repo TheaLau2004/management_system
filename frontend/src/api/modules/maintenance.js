@@ -23,3 +23,7 @@ export function startMaintenance(payload) {
 export function completeMaintenance(payload) {
   return post('/api/v1/operations/maintenance/complete', payload)
 }
+
+export function cancelMaintenance(payload) {
+  return post('/api/v1/operations/maintenance/cancel', payload)
+}

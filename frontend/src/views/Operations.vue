@@ -532,9 +532,10 @@
             <textarea id="retirement-reason" v-model.trim="retirementPayload.reason" rows="3" required></textarea>
           </div>
 
-          <div class="form-group form-span-2">
-            <label for="retirement-open-cancel-reason">open 工单取消原因 open_cancel_reason（条件必填）</label>
-            <textarea id="retirement-open-cancel-reason" v-model.trim="retirementPayload.open_cancel_reason" rows="2" placeholder="部件存在 open 工单时，由退役事务在同一事务内取消并记录原因"></textarea>
+          <div v-if="retirementHasOpenOrder" class="form-group form-span-2">
+            <label for="retirement-open-cancel-reason">待开始维修工单取消原因</label>
+            <textarea id="retirement-open-cancel-reason" v-model.trim="retirementPayload.open_cancel_reason" rows="2" placeholder="请说明随本次退役一并取消待开始维修工单的原因"></textarea>
+            <span class="field-help">当部件存在待开始维修工单并执行普通退役时必填；取消工单与退役由同一事务完成。</span>
           </div>
 
           <div class="form-group form-span-2">
@@ -947,6 +948,9 @@ const hasUnderMaintenanceRetirementCandidate = computed(() => components.value.s
 ))
 const retirementActiveOrders = computed(() => retirementMaintenanceOrders.value.filter(
   (order) => ['open', 'in_progress'].includes(order.status),
+))
+const retirementHasOpenOrder = computed(() => retirementActiveOrders.value.some(
+  (order) => order.status === 'open',
 ))
 const retirementSelectedOperator = computed(() => operators.find(
   (operator) => operator.operator_no === retirementPayload.operator_no,
@@ -1776,7 +1780,7 @@ async function submitRetirement() {
       retired_at: retirementPayload.retired_at,
       reason: retirementPayload.reason.trim(),
       operator_no: retirementPayload.operator_no,
-      open_cancel_reason: retirementPayload.open_cancel_reason.trim() || null,
+      open_cancel_reason: retirementHasOpenOrder.value ? retirementPayload.open_cancel_reason.trim() || null : null,
       remark: retirementPayload.remark.trim() || null,
     }
     const before = await fetchRetirementEvidence(request.component_no)

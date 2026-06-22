@@ -43,7 +43,44 @@ def _retire(client, component_no: str, retired_at: str, reason: str = "API test 
     )
 
 
-def test_write_operations_use_stored_procedures_without_touching_qtest(client, apitest_seed):
+def _prepare_open_maintenance(client, component_no: str, position_code: str) -> None:
+    assert _install(client, component_no, position_code, "2026-07-10T08:00:00").status_code == 200
+    assert _remove(client, component_no, "2026-07-11T08:00:00").status_code == 200
+    response = client.post(
+        "/api/v1/operations/maintenance/create",
+        json={
+            "component_no": component_no,
+            "maintenance_type": "inspection",
+            "fault_description": f"API cancellation state test for {component_no}",
+            "created_at": "2026-07-11T09:00:00",
+            "sent_at": "2026-07-11T10:00:00",
+            "responsible_operator_no": "APITEST-OP",
+        },
+    )
+    assert response.status_code == 200
+
+
+def _maintenance_state(db_engine, component_no: str) -> dict:
+    with db_engine.connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT c.current_status AS component_status,
+                       mr.maintenance_id, mr.status, mr.result,
+                       mr.completed_at, mr.cancel_reason
+                FROM component c
+                JOIN maintenance_record mr ON mr.component_id = c.component_id
+                WHERE c.component_no = :component_no
+                ORDER BY mr.maintenance_id DESC
+                LIMIT 1
+                """
+            ),
+            {"component_no": component_no},
+        ).mappings().one()
+    return dict(row)
+
+
+def test_write_operations_use_stored_procedures_without_touching_qtest(client, apitest_seed, db_engine):
     op = "APITEST-OP"
 
     install = _install(client, "APITEST-WRITE-INSTALL", "APITEST-WRITE-POS-1")
@@ -168,7 +205,18 @@ def test_write_operations_use_stored_procedures_without_touching_qtest(client, a
         json={"component_no": "APITEST-WRITE-CANCEL", "cancel_reason": "API test cancel reason", "operator_no": op},
     )
     assert cancel.status_code == 200
-    assert cancel.json()["data"]["cancelled_at_available"] is False
+    cancel_data = cancel.json()["data"]
+    assert cancel_data["maintenance_id"] is not None
+    assert cancel_data["old_status"] == "open"
+    assert cancel_data["new_status"] == "cancelled"
+    assert cancel_data["component_status"] == "maintenance_pending"
+    assert not any(key.startswith("cancelled_") for key in cancel_data)
+    cancelled_state = _maintenance_state(db_engine, "APITEST-WRITE-CANCEL")
+    assert cancelled_state["status"] == "cancelled"
+    assert cancelled_state["result"] is None
+    assert cancelled_state["completed_at"] is None
+    assert cancelled_state["cancel_reason"] == "API test cancel reason"
+    assert cancelled_state["component_status"] == "maintenance_pending"
     release = client.post(
         "/api/v1/operations/maintenance/release",
         json={
@@ -192,6 +240,84 @@ def test_write_operations_use_stored_procedures_without_touching_qtest(client, a
     )
     assert retire.status_code == 200
     assert retire.json()["meta"]["procedure"] == "sp_retire_component"
+
+
+def test_cancel_rejects_in_progress_order_without_side_effects(client, apitest_seed, db_engine):
+    component_no = "APITEST-CANCEL-INPROGRESS"
+    _prepare_open_maintenance(client, component_no, "APITEST-CANCEL-INPROGRESS-POS")
+    start = client.post(
+        "/api/v1/operations/maintenance/start",
+        json={"component_no": component_no, "started_at": "2026-07-11T11:00:00", "operator_no": "APITEST-OP"},
+    )
+    assert start.status_code == 200
+    before = _maintenance_state(db_engine, component_no)
+
+    response = client.post(
+        "/api/v1/operations/maintenance/cancel",
+        json={"component_no": component_no, "cancel_reason": "must be rejected", "operator_no": "APITEST-OP"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "DATABASE_BUSINESS_CONFLICT"
+    assert _maintenance_state(db_engine, component_no) == before
+
+
+def test_cancel_rejects_completed_order_without_side_effects(client, apitest_seed, db_engine):
+    component_no = "APITEST-CANCEL-COMPLETED"
+    _prepare_open_maintenance(client, component_no, "APITEST-CANCEL-COMPLETED-POS")
+    assert client.post(
+        "/api/v1/operations/maintenance/start",
+        json={"component_no": component_no, "started_at": "2026-07-11T11:00:00", "operator_no": "APITEST-OP"},
+    ).status_code == 200
+    assert client.post(
+        "/api/v1/operations/maintenance/complete",
+        json={"component_no": component_no, "completed_at": "2026-07-11T18:00:00", "operator_no": "APITEST-OP", "result": "repaired"},
+    ).status_code == 200
+    before = _maintenance_state(db_engine, component_no)
+
+    response = client.post(
+        "/api/v1/operations/maintenance/cancel",
+        json={"component_no": component_no, "cancel_reason": "must be rejected", "operator_no": "APITEST-OP"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "DATABASE_BUSINESS_CONFLICT"
+    assert _maintenance_state(db_engine, component_no) == before
+
+
+def test_cancel_rejects_repeated_cancellation_without_side_effects(client, apitest_seed, db_engine):
+    component_no = "APITEST-CANCEL-REPEATED"
+    _prepare_open_maintenance(client, component_no, "APITEST-CANCEL-REPEATED-POS")
+    first = client.post(
+        "/api/v1/operations/maintenance/cancel",
+        json={"component_no": component_no, "cancel_reason": "first cancellation", "operator_no": "APITEST-OP"},
+    )
+    assert first.status_code == 200
+    before = _maintenance_state(db_engine, component_no)
+
+    repeated = client.post(
+        "/api/v1/operations/maintenance/cancel",
+        json={"component_no": component_no, "cancel_reason": "second cancellation", "operator_no": "APITEST-OP"},
+    )
+
+    assert repeated.status_code == 409
+    assert repeated.json()["error_code"] == "DATABASE_BUSINESS_CONFLICT"
+    assert _maintenance_state(db_engine, component_no) == before
+
+
+def test_cancel_rejects_blank_reason_before_database_call(client, apitest_seed, db_engine):
+    component_no = "APITEST-CANCEL-EMPTY"
+    _prepare_open_maintenance(client, component_no, "APITEST-CANCEL-EMPTY-POS")
+    before = _maintenance_state(db_engine, component_no)
+
+    response = client.post(
+        "/api/v1/operations/maintenance/cancel",
+        json={"component_no": component_no, "cancel_reason": "   ", "operator_no": "APITEST-OP"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error_code"] == "REQUEST_VALIDATION_FAILED"
+    assert _maintenance_state(db_engine, component_no) == before
 
 
 def test_irreparable_completion_retires_in_one_database_transaction(client, apitest_seed, db_engine):
