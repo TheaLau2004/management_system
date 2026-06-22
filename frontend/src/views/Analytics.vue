@@ -9,6 +9,29 @@
     <div>
       <div v-if="hasErrors" class="alert alert-warning">部分统计接口加载失败，已成功返回的统计仍正常展示。</div>
 
+      <!-- ===== 图表区 ===== -->
+      <section class="card">
+        <div class="card-header">📊 型号维修质量（已修复 / 需返修 / 不可修复）</div>
+        <div v-if="sectionLoading.models" class="state-card">正在加载...</div>
+        <div v-else-if="topModels.length === 0" class="empty-state">暂无数据</div>
+        <v-chart v-else :option="modelChartOption" class="chart-box" autoresize />
+      </section>
+
+      <section class="card">
+        <div class="card-header">📊 型号维修间隔（最短 / 平均 / 最长）</div>
+        <div v-if="sectionLoading.intervals" class="state-card">正在加载...</div>
+        <div v-else-if="topIntervals.length === 0" class="empty-state">暂无数据</div>
+        <v-chart v-else :option="intervalChartOption" class="chart-box" autoresize />
+      </section>
+
+      <section class="card">
+        <div class="card-header">📊 退役原因分布</div>
+        <div v-if="sectionLoading.retirements" class="state-card">正在加载...</div>
+        <div v-else-if="retirementRows.length === 0" class="empty-state">暂无退役数据</div>
+        <v-chart v-else :option="retirementChartOption" class="chart-box" autoresize />
+      </section>
+
+      <!-- ===== 下方保留详细表格 ===== -->
       <section class="card">
         <div class="card-header">1. 型号维修质量统计</div>
         <div v-if="sectionLoading.models" class="state-card">正在加载型号维修统计...</div>
@@ -111,37 +134,22 @@
           </table>
         </div>
       </section>
-
-      <section class="card">
-        <div class="card-header">5. 操作员责任统计</div>
-        <div v-if="sectionLoading.operators" class="state-card">正在加载操作员责任统计...</div>
-        <div v-else-if="errors.operators" class="inline-error">{{ formatError(errors.operators) }}</div>
-        <div v-else-if="operatorRows.length === 0" class="empty-state">暂无操作员责任统计</div>
-        <div v-else class="table-wrap">
-          <table>
-            <thead><tr><th>操作员</th><th>角色</th><th>状态</th><th>安装</th><th>拆卸</th><th>维修责任</th><th>解除待维修</th><th>退役审批</th><th>责任总数</th><th>最近责任时间</th></tr></thead>
-            <tbody>
-              <tr v-for="row in operatorRows" :key="row.operator_no || row.operator_id">
-                <td><strong>{{ row.operator_no || '-' }}</strong><br><span class="muted">{{ row.full_name || row.name || '-' }}</span></td>
-                <td>{{ row.role_name || row.role || '-' }}</td>
-                <td>{{ row.is_active ? '有效' : '停用' }}</td>
-                <td>{{ row.install_count ?? 0 }}</td><td>{{ row.remove_count ?? 0 }}</td><td>{{ row.maintenance_work_order_responsibility_count ?? 0 }}</td><td>{{ row.release_count ?? 0 }}</td><td>{{ row.retirement_approval_count ?? 0 }}</td>
-                <td>{{ row.total_responsibility_count ?? row.maintenance_work_order_responsibility_count ?? 0 }}</td>
-                <td>{{ formatDateTime(row.latest_responsibility_time) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
+import { use } from 'echarts/core'
+import { CanvasRenderer } from 'echarts/renderers'
+import { BarChart, PieChart, LineChart } from 'echarts/charts'
+import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
+import VChart from 'vue-echarts'
 import { DEFAULT_AS_OF_TIME_LABEL } from '../api/config'
 import { getMaintenanceIntervals, getModelMaintenanceStats, getOperators, getReplacements, getRetirements } from '../api/modules/analytics'
 import { formatDateTime, formatError, formatHours, formatPercent } from '../utils/format'
+
+use([CanvasRenderer, BarChart, PieChart, LineChart, GridComponent, TooltipComponent, LegendComponent])
 
 const errors = ref({})
 const sectionLoading = ref({
@@ -171,6 +179,117 @@ const intervalRows = computed(() => {
     }
   })
 })
+
+// ========== 图表选项 ==========
+
+const chartColors = {
+  teal: '#0d9488', green: '#16a34a', orange: '#ea580c', red: '#dc2626',
+  blue: '#2563eb', purple: '#7c3aed', gray: '#94a3b8',
+}
+
+const CHART_TOP_N = 8
+
+// 退役原因显示名映射（去除 DEMO-SCALE 前缀，统一用简洁中文标签）
+function shortReason(raw) {
+  if (!raw) return '未分类'
+  // 去掉 DEMO-SCALE 前缀
+  let s = raw.replace(/^DEMO-SCALE\s+/, '')
+  // 对 3 条基础种子数据的超长原因截断到合理长度
+  if (s.length > 18) s = s.substring(0, 16) + '…'
+  return s
+}
+
+const topModels = computed(() =>
+  [...modelRows.value]
+    .sort((a, b) => (b.work_order_count ?? 0) - (a.work_order_count ?? 0))
+    .slice(0, CHART_TOP_N))
+
+const topIntervals = computed(() =>
+  [...intervalRows.value]
+    .filter(r => r.sample_count > 0 && r.average_interval_hours !== null)
+    .sort((a, b) => (b.sample_count ?? 0) - (a.sample_count ?? 0))
+    .slice(0, CHART_TOP_N))
+
+const topOperators = computed(() =>
+  [...operatorRows.value]
+    .sort((a, b) => (b.total_responsibility_count ?? 0) - (a.total_responsibility_count ?? 0))
+    .slice(0, CHART_TOP_N))
+
+const modelChartOption = computed(() => {
+  const codes = topModels.value.map(r => r.model_code)
+  return {
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['已修复', '需返修', '不可修复', '平均维修小时'], top: 0 },
+    grid: { left: 50, right: 50, top: 40, bottom: 40 },
+    xAxis: { type: 'category', data: codes, axisLabel: { rotate: codes.length > 6 ? 30 : 0 } },
+    yAxis: [
+      { type: 'value', name: '工单数' },
+      { type: 'value', name: '小时', axisLabel: { formatter: '{value}h' } },
+    ],
+    series: [
+      { name: '已修复', type: 'bar', data: topModels.value.map(r => r.repaired_count ?? 0), color: chartColors.green, barGap: '10%' },
+      { name: '需返修', type: 'bar', data: topModels.value.map(r => r.needs_rework_count ?? 0), color: chartColors.orange },
+      { name: '不可修复', type: 'bar', data: topModels.value.map(r => r.irreparable_count ?? 0), color: chartColors.red },
+      { name: '平均维修小时', type: 'line', yAxisIndex: 1, data: topModels.value.map(r => Number(r.avg_repair_duration_hours ?? 0).toFixed(1)), color: chartColors.teal, symbol: 'circle', symbolSize: 10, lineStyle: { width: 3 } },
+    ],
+  }
+})
+
+const intervalChartOption = computed(() => {
+  const codes = topIntervals.value.map(r => r.model_code)
+  return {
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['最短间隔', '平均间隔', '最长间隔'], top: 0 },
+    grid: { left: 60, right: 30, top: 40, bottom: 40 },
+    xAxis: { type: 'category', data: codes, axisLabel: { rotate: codes.length > 6 ? 30 : 0 } },
+    yAxis: { type: 'value', name: '小时', axisLabel: { formatter: '{value}h' } },
+    series: [
+      { name: '最短间隔', type: 'bar', data: topIntervals.value.map(r => Number(r.min_interval_hours ?? 0).toFixed(0)), color: chartColors.green, barGap: '10%' },
+      { name: '平均间隔', type: 'bar', data: topIntervals.value.map(r => Number(r.average_interval_hours ?? 0).toFixed(0)), color: chartColors.blue },
+      { name: '最长间隔', type: 'bar', data: topIntervals.value.map(r => Number(r.max_interval_hours ?? 0).toFixed(0)), color: chartColors.gray },
+    ],
+  }
+})
+
+const retirementChartOption = computed(() => {
+  const reasonMap = {}
+  retirementRows.value.forEach(r => {
+    const key = shortReason(r.reason)
+    reasonMap[key] = (reasonMap[key] || 0) + Number(r.retired_count ?? 1)
+  })
+  const data = Object.entries(reasonMap)
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value)
+  return {
+    tooltip: { trigger: 'item', formatter: '{b}: {c} 件 ({d}%)' },
+    legend: { orient: 'vertical', right: 10, top: 'center', textStyle: { fontSize: 11 } },
+    series: [{
+      type: 'pie', radius: ['40%', '72%'], center: ['40%', '50%'],
+      data, emphasis: { itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0,0,0,0.2)' } },
+      color: [chartColors.teal, chartColors.orange, chartColors.red, chartColors.blue, chartColors.purple, chartColors.green, chartColors.gray, '#eab308', '#14b8a6', '#f97316'],
+    }],
+  }
+})
+
+const operatorChartOption = computed(() => {
+  const labels = topOperators.value.map(r => r.operator_no || r.name || '-')
+  return {
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: { data: ['安装', '拆卸', '维修工单', '解除待维修', '退役审批'], top: 0 },
+    grid: { left: 50, right: 30, top: 40, bottom: 50 },
+    xAxis: { type: 'category', data: labels, axisLabel: { rotate: labels.length > 8 ? 35 : 0, fontSize: 11 } },
+    yAxis: { type: 'value', name: '事件数' },
+    series: [
+      { name: '安装', type: 'bar', stack: 'total', data: topOperators.value.map(r => r.install_count ?? 0), color: chartColors.green },
+      { name: '拆卸', type: 'bar', stack: 'total', data: topOperators.value.map(r => r.remove_count ?? 0), color: chartColors.blue },
+      { name: '维修工单', type: 'bar', stack: 'total', data: topOperators.value.map(r => r.maintenance_work_order_responsibility_count ?? r.maintenance_work_order_count ?? 0), color: chartColors.orange },
+      { name: '解除待维修', type: 'bar', stack: 'total', data: topOperators.value.map(r => r.release_count ?? 0), color: chartColors.teal },
+      { name: '退役审批', type: 'bar', stack: 'total', data: topOperators.value.map(r => r.retirement_approval_count ?? 0), color: chartColors.purple },
+    ],
+  }
+})
+
+// ========== 数据加载 ==========
 
 onMounted(loadAnalytics)
 
